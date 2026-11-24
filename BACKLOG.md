@@ -20,11 +20,30 @@ work should extend the typed surface and preserve the compatibility envelope.
 Durable architectural decisions live in [`docs/adr/`](docs/adr/); this file tracks iteration-sized
 admissions and validation work.
 
-The dated acceptance audit in
-[`docs/backlog-audit-2026-09-02.md`](docs/backlog-audit-2026-09-02.md) is retained as a historical
-snapshot. The current reconciliation and active follow-up order live in
-[`docs/backlog-audit-2026-09-19.md`](docs/backlog-audit-2026-09-19.md). A matching module name alone
-is not treated as shipped evidence.
+The September acceptance audits are historical snapshots. The current reconciliation lives in
+[`docs/backlog-audit-2026-11-24.md`](docs/backlog-audit-2026-11-24.md), checked against revision
+`4c56e52`, implementation, and tests. A matching module name alone is not treated as shipped
+evidence.
+
+## Current work and remaining decisions
+
+Structural complexity and evidence for semantic analysis are ongoing development directions.
+The shipped baseline includes operand/operation/path measures, primitive density, exact function
+and class profiles, carrier guards, variable clusters, object lifecycle, and external field rules.
+“Semantic analysis” here means giving a human or consuming agent the observations needed to
+reason about rules, ownership, and representation. The server does not infer semantic identity or
+make design judgments.
+
+| Area | Shipped baseline | Remaining work to select |
+| --- | --- | --- |
+| Structural complexity (KR-057) | Distinct operands, operation occurrences, structural paths, and per-measure diagnostics | Admit one unsupported syntax shape for one measure, with an explicit counting contract |
+| Function/class profiles (KR-058) | Exact and batch function profiles, class fields/methods, bounded decision/access/comprehension sites | Choose a concrete missing observation from a source-grounded analysis; no further profile slice is selected |
+| Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
+| Consumer validation | Existing general dogfooding and regression corpus | Select a bounded study of the newer structural/profile evidence for semantic reasoning; no dedicated study is claimed complete here |
+
+These are open choices, not approved implementation slices or a newly prioritized delivery order.
+KR-050–054 are complete. KR-055 is one continuing evidence area, not the entire remaining backlog.
+The detailed boundaries below distinguish shipped admissions from possible extensions.
 
 ## Reference implementation notes: `../gitminer-dash`
 
@@ -685,11 +704,11 @@ carrier identifier). Restart the otter-kr MCP from the current tree before each 
   dogfood note when useful.
 - **Acceptance:** characterization runs under `full_test`.
 
-### Active follow-up work
+### Completed acceptance follow-ups
 
-These items preserve the shipped capabilities above while closing acceptance and study gaps found
-by the current reconciliation. They are deliberately evidence and characterization work, not new
-inference or recommendation behavior.
+KR-050–054 closed the acceptance and study gaps identified by the September reconciliation.
+Their completion does not establish acceptance of later structural/profile capabilities or every
+possible syntax shape. New evidence admissions follow the current-work table above.
 
 #### KR-050 — Complete characterization replay artifacts *(completed in this slice)*
 
@@ -743,7 +762,8 @@ inference or recommendation behavior.
   whether the resulting refactoring hypotheses are actionable.
 - **Quality gate:** stop or revise the plan if compact output saves tokens but loses the ability to
   identify occurrences, distinguish unrelated structures, or support source validation.
-### KR-042 — Report variable-cluster evidence *(shipped across `d3a1b2b`–`bbfab2d`)*
+
+### KR-042b — Report variable-cluster evidence *(shipped across `d3a1b2b`–`bbfab2d`)*
 
 - **Admits:** bounded Python variable names and, later, explicitly supplied name clusters.
 - **Default reject:** unsupported languages, empty clusters, untracked files, dynamic or ambiguous
@@ -754,7 +774,10 @@ inference or recommendation behavior.
 - **Still rejected:** semantic object identity, automatic cluster discovery, invariant claims,
   object generation, and refactoring recommendations.
 
-#### KR-042 admission order
+The original variable-cluster plan reused KR-042, already assigned to carrier guards. KR-042b
+now identifies the cluster work; historical commits and notes retain their original identifier.
+
+#### KR-042b admission order
 
 1. **Closed skeleton:** admit no useful requests; establish the operation and rejection shape.
 2. **One exact name:** report tracked-file occurrences, scopes, coordinates, and AST roles.
@@ -765,14 +788,14 @@ inference or recommendation behavior.
 7. **Aliases and boundaries:** report statically visible aliases and parameter/return movement;
    preserve unresolved dynamic cases.
 8. **Tests and history:** link cluster locations to test candidates, co-change, and hunk history.
-9. **Bounded multi-name cluster:** admit caller-supplied clusters of 2–5 names under explicit
+9. **Bounded multi-name cluster:** admit caller-supplied clusters of 2–8 names under explicit
    budgets; retain unresolved edges and reject unconstrained whole-program inference.
 
 Priority favors the simplest high-learning evidence first: exact occurrences, reads/writes, guard
 context, and an explicit two-name cluster precede construction, aliases, tests/history, and bounded
 multi-name summaries.
 
-### KR-055 — Report external field-affinity evidence *(Slices 1–2 admitted)*
+### KR-055 — Report external field-affinity evidence *(initial and follow-on shapes shipped)*
 
 - **Purpose:** expose structural evidence that multiple external functions access the same fields
   on an explicitly identified class or dataclass, without calling that evidence misplaced
@@ -791,6 +814,69 @@ multi-name summaries.
 - **Next slices:** consider additional rule shapes one at a time, without widening into semantic
   ownership or refactoring recommendations.
 
+### KR-056 — Report primitive annotation density *(shipped in `2f8964d`, renamed in `6f28bd1`)*
+
+- **Admits:** `python.primitive_density` over tracked Python files, with function-parameter and
+  class-body annotation observations, per-node/file counts, ratios, locations, and warnings.
+- **Observable result:** primitive/generic versus specialized annotation counts; an empty counted
+  set has a null ratio. Classification is syntactic, not resolved type identity.
+- **Still rejected:** runtime type inference, an automatic primitive-obsession label, and claims
+  that a specialized annotation proves a coherent domain type.
+- **Evidence:** `tests/test_python_primitive_density.py` and the repository-only typed-tool
+  contract in `tests/test_mcp_frontend.py`.
+
+### KR-057 — Measure Python structural complexity *(shipped progressively)*
+
+- **Admits:** `python.structural_complexity` / `python_structural_complexity`, with an explicit
+  `operands`, `operations`, or `paths` measure for tracked Python functions and methods.
+- **Observable result:** a located count or diagnostic per function, deterministic ordering, and
+  parse warnings. Nested functions are measured independently; signature annotations, defaults,
+  decorators, and docstrings are outside the measured body.
+- **Shipped admissions:** distinct operands (`86ec982`), operation occurrences (`580dd8b`), and
+  structural paths (`6916374`); subsequent slices admit keyword/dictionary unpacking, synchronous
+  `for` operations, ordinary `try`/`except`, explicit raises, conditional-expression paths, and
+  dynamic attribute-chain operands (through `465d617`). Comprehensions contribute one operation
+  and one continuation in their enclosing scope; profiles expose their internal structure.
+- **Still rejected:** interpreting structural paths as exhaustive runtime execution paths or
+  counts as a quality score. Unsupported syntax yields a function diagnostic for that measure.
+  Examples: lambda operands; `while`, `with`, and `match` operations; loop `else`, `try` with
+  `else`/`finally`, `except*`, `break`/`continue`, and asynchronous control flow in paths.
+- **Next admission choices:** pick one syntax/measure pair and define its count before widening;
+  the examples above are current boundaries, not a promised implementation sequence.
+- **Evidence:** `tests/test_python_structural_complexity.py` plus typed-tool acceptance and
+  unsupported-measure tests in `tests/test_mcp_frontend.py`. Counting rules and examples are in
+  [README.md](README.md#python-structural-complexity).
+
+### KR-058 — Compose exact function and class profiles *(shipped progressively)*
+
+- **Admits:** `python_function_profile` (`54f7c60`), `python_function_profiles` (`bf9c632`), and
+  `python_class_profile` (`6c0fb69`), using a tracked relative Python path and qualified name.
+- **Observable result:** function spans, cyclomatic counts, primitive annotation density, and
+  independent structural measurements/diagnostics; bounded `if` predicates, comparisons,
+  attribute reads/writes, and comprehension structure. Batches accept 1–16 targets, preserve
+  request order, and parse each selected file once.
+- **Class admission:** direct class-body annotation density and direct method profiles, with
+  observed reads/writes of directly annotated fields through the receiver name. The method limit
+  defaults to 8, maximum 16; site lists are bounded to 16 and report truncation.
+- **Still rejected:** implicit target discovery, runtime dispatch, inherited-field resolution,
+  semantic cohesion or ownership judgments. Missing, ambiguous, and unavailable targets remain
+  explicit; one unsupported measure does not erase the other profile observations.
+- **Evidence:** profile contract, decision/access/comprehension, target-status, and bound tests in
+  `tests/test_mcp_frontend.py`; usage is in [README.md](README.md#python-function-and-class-profiles).
+
+### KR-059 — Report seed-scoped object lifecycle evidence *(shipped through `22dcef8`)*
+
+- **Admits:** `python.object_lifecycle` / `python_object_lifecycle` for an explicit carrier
+  identifier: construction sites, field reads/writes/deletes, syntactic mutative calls, guard
+  context, operation groups, source-order transitions, static aliases, and boundary links.
+- **Observable result:** citeable occurrences, optional bounded history, and lifecycle evidence
+  in seed/term composites (`ac1a504`).
+- **Still rejected:** runtime lifecycle reconstruction, proof that a guard enforces an invariant,
+  general dataflow or alias resolution, and inferred ownership or refactoring advice. Source-order
+  transitions are observations rather than proof of execution order.
+- **Evidence:** `tests/test_python_object_lifecycle.py`, lifecycle admission tests and composite
+  contracts in `tests/test_mcp_frontend.py`.
+
 ## Backlog quality rules
 
 Use the refactoring skills as review criteria, not as a reason to pre-build abstractions:
@@ -799,10 +885,12 @@ Use the refactoring skills as review criteria, not as a reason to pre-build abst
 
 Every refactoring or TDD session should:
 
-1. Start a fresh MCP stdio server and establish a narrow baseline query.
+1. Check for an existing support server; reuse the owned session or start one only if none
+   exists. Run at most one server and establish a narrow baseline query when MCP evidence is needed.
 2. Record the repository revision and working-tree state represented by the evidence.
 3. Re-query only after material edits, using bounded outputs relevant to the current change.
-4. Stop the MCP before final verification and the atomic commit protocol.
+4. Stop the owned MCP in a cleanup/finally path before final verification and the atomic commit
+   protocol; verify no otter-kr/FastMCP support processes remain and terminate any surviving child.
 5. Optionally run one post-commit smoke query against the committed tree.
 
 The MCP analyzes Git-known files only. Do not stage a new file solely to expose it to analysis;

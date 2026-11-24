@@ -23,7 +23,11 @@ requests return structured rejections rather than widening the analysis silently
 
 The product remains Python-only and evidence-only: it does not import or execute target code,
 infer semantic concepts, assign quality scores, or recommend refactorings. The detailed admission
-boundaries and remaining research work live in `BACKLOG.md`.
+boundaries and remaining research work live in [BACKLOG.md](BACKLOG.md#current-work-and-remaining-decisions).
+The [November reconciliation](docs/backlog-audit-2026-11-24.md) records the checked baseline.
+Structural complexity and evidence for semantic analysis remain development directions: function
+and class profiles, primitive density, carrier guards, variable clusters, object lifecycle, and
+external field rules provide observations for the consuming human or agent to interpret.
 
 ### Python structural complexity
 

@@ -1,6 +1,8 @@
 # Backlog reconciliation — 2026-09-19
 
-This is the current status snapshot for the roadmap. The 2026-09-02 audit remains useful as a
+This is a historical status snapshot, superseded by the
+[2026-11-24 reconciliation](backlog-audit-2026-11-24.md). Its active/planned labels below describe
+September, not the current backlog. The 2026-09-02 audit remains useful as a
 historical record, but its baseline predates the review-packet, term-evidence, and bounded-history
 changes that are now shipped.
 
