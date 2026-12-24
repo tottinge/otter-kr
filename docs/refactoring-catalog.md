@@ -12,8 +12,16 @@ For each situation:
 1. Ask otter-kr for the listed observations.
 2. Separate observations from the hypothesis they may support.
 3. Read the cited source, callers, tests, and—when useful—bounded history.
-4. Apply the named skill's improvement test before changing code.
-5. Make the smallest behaviour-preserving move, then rerun focused and fast tests.
+4. Compare the incumbent design with suitable alternatives, including appropriate named
+   design patterns, using the named skill's improvement test across the virtues together.
+5. Choose the more virtuous target design, then plan small behaviour-preserving diffs toward it.
+6. After each step, rerun focused and fast tests and assess the resulting internal design,
+   including affected existing code and callers.
+
+The virtues assess the state of the system's internal design after each change. A small diff
+can increase total operators, operands, and paths or distribute one algorithm across more owners.
+Familiar local idioms give the incumbent design no free pass. Prefer the more virtuous target
+when the cumulative diff is large; reach it through small steps, each working and tested.
 
 An observation can be intentional, coincidental, or incomplete. Repeated text is
 not automatically repeated knowledge, and a high count is not automatically a
@@ -21,7 +29,7 @@ problem. The consumer owns interpretation, testing, and the choice to refactor.
 
 ## Catalog
 
-| Situation to investigate | otter-kr evidence | Hypothesis to test | Smallest candidate moves | Primary skill; supporting skills |
+| Situation to investigate | otter-kr evidence | Hypothesis to test | Candidate designs and next steps | Primary skill; supporting skills |
 | --- | --- | --- | --- | --- |
 | Duplicate helpers or algorithms | `python.duplicates`; `python.duplicates.compact`; `python.neighborhood.structural` | Two implementations express one rule, rather than coincidentally sharing shape | Compare semantics; extract one authoritative helper, or leave independent code alone | `representation-refactor-review`; `code-review-zom-drift`; `unit-testing` |
 | Repeated literal or magic value | `python.literals`; `python.names` | A repeated value is shared policy or domain knowledge | Introduce a named constant or policy; keep coincidental values separate | `representation-refactor-review`; `code-object-naming` |
@@ -43,7 +51,9 @@ operation identifiers. Structural counts, annotation density, direct field acces
 source order support investigation; they do not establish semantic identity, invariant enforcement,
 or ownership. Check diagnostics and truncation before using a profile to support a hypothesis.
 See the [profile contracts](../README.md#python-function-and-class-profiles) and
-[current backlog](../BACKLOG.md#current-work-and-remaining-decisions).
+[current backlog](../BACKLOG.md#current-work-and-remaining-decisions). The
+[design-state comparison plan](design-state-comparison-plan.md) describes proposed evidence
+admissions for comparing these resulting designs; those capabilities are not shipped yet.
 
 ## Situation-to-skill index
 
@@ -89,7 +99,9 @@ Add a row only when it can state all of the following:
 - what remains a consumer hypothesis;
 - which skill can test the hypothesis and choose a move;
 - what evidence would disqualify the move;
-- how Working and the peer virtues will be checked after the change.
+- the target design and the next small, working, tested step toward it;
+- how the resulting internal design will be assessed across Working and the peer virtues,
+  including costs or duplicated rules displaced outside the diff.
 
 This keeps the MCP evidence-only boundary intact while making its value to
 otter-skills discoverable.

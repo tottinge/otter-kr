@@ -41,7 +41,12 @@ make design judgments.
 | Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
 | Consumer validation | Existing general dogfooding and regression corpus | Select a bounded study of the newer structural/profile evidence for semantic reasoning; no dedicated study is claimed complete here |
 
-These are open choices, not approved implementation slices or a newly prioritized delivery order.
+The [design-state comparison plan](docs/design-state-comparison-plan.md) selects a proposed
+progressive delivery sequence for comparable design evidence. It starts with a closed path, then
+admits one current-tree function snapshot before historical-source support. These are planned
+admissions, not shipped capabilities. Reassess the later candidates after each demonstration.
+
+The remaining choices in the table are not a newly prioritized delivery order.
 KR-050–054 are complete. KR-055 is one continuing evidence area, not the entire remaining backlog.
 The detailed boundaries below distinguish shipped admissions from possible extensions.
 
@@ -901,7 +906,9 @@ repeating unchanged evidence.
 - **Working:** each slice has unit and MCP contract checks before widening the admission.
 - **Unique:** one report schema, one weight policy, one repository-context policy, and one source
   of truth for each deterministic fact.
-- **Simple:** prefer one additional evidence category or query mode per slice.
+- **Simple:** assess the resulting design's operators, operands, and paths overall, including
+  existing code and callers. A small diff can add complication. One new evidence case per slice
+  controls delivery risk; it is not a definition of design simplicity.
 - **Clear/Easy:** names should distinguish observation (`cochange_score`) from interpretation
   (`candidate_concept` belongs to the consuming LLM, not this server); history windows and scope
   must be visible in results.
@@ -910,7 +917,9 @@ repeating unchanged evidence.
 - **Verifiable:** each evidence item should identify its source revision and coordinates, plus a
   practical way to reproduce or inspect it with the MCP, Git, file reads, or another tool; consumers
   must be free to disagree with the report.
-- **Developed:** introduce a type only when repeated evidence groups or edges demonstrate the need.
+- **Developed:** give meaningful concepts, rules, and design roles an authoritative representation.
+  Compare suitable pattern-based alternatives with the incumbent across the virtues; repeated data
+  groups are one source of evidence, not a prerequisite for every type.
 - **Brief:** derive composite reports from evidence rather than reprinting raw scans.
 - **Coherent:** all tools use the same repository context, provenance, stable ordering, and reject
   vocabulary.

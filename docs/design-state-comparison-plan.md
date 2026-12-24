@@ -1,0 +1,101 @@
+# Progressive admission plan: design-state evidence
+
+Status: proposed delivery plan. No new MCP operation or snapshot capability is shipped by this
+documentation slice. Existing tool contracts remain unchanged.
+
+## Target and responsibility
+
+Help a consumer compare the system's internal design before and after a change and at each
+intermediate step. The consumer evaluates the incumbent and alternatives across the Eight Code
+Virtues, chooses the more virtuous target, and reaches it through small, working, tested steps.
+The cumulative diff may be large. otter-kr supplies deterministic observations and provenance;
+it does not choose patterns, assign virtue scores, execute target code, or certify tests as green.
+
+The immediate capability is reproducible, explicitly bounded source snapshots using the existing
+function-profile measurements. Historical review packets currently omit Python source evidence
+for an explicit revision; this plan does not treat that omission as implemented snapshot support.
+
+## Admission boundary
+
+- **Admits:** one source-state and target shape at a time, beginning with a tracked current-tree
+  Python function identified by relative path and qualified name.
+- **Default reject:** a stable structured unsupported response for non-admitted cases, distinct
+  from invalid input and unavailable source. Fix the concrete envelope in Slice 0.
+- **End-to-end path:** typed MCP entry -> validated source/target selector -> bounded source read
+  -> existing profile observations -> source-identified result or structured rejection.
+- **Compatibility:** introduce an additive entry point; preserve existing profile, review-packet,
+  and compatibility-router contracts. Finalize and test its name and schema in Slice 0.
+
+## Slice 0 — Start closed
+
+- **Admits:** nothing useful through the new snapshot entry point.
+- **Behavior:** a well-formed snapshot request receives the stable unsupported response;
+  malformed requests receive the established validation response.
+- **Someone invokes:** a client calls the new typed entry point with a valid repository and
+  an exact function selector, then tries a non-admitted source selector.
+- **Observable result:** structured reasons that distinguish invalid and unsupported requests.
+- **Independent demonstration:** MCP contract checks exercise both requests end to end.
+- **User/stakeholder value:** consumers can integrate with a bounded, explicit rejection path
+  without mistaking absent evidence for a successful empty snapshot.
+- **Acceptance checks:** no source import or execution, no repository edits, no silent widening;
+  existing tools remain green; typed discovery and compatibility behavior are explicit.
+- **Still rejected:** every useful source-state snapshot and automatic design judgments.
+
+## Slice 1 — One exact function in the tracked working tree
+
+- **Admits:** one exact existing function in one tracked current-tree Python file.
+- **Behavior:** return its profile, relative source coordinates, content identity, measurement
+  contract version, requested scope, and coverage/diagnostics. Identify actual analyzed bytes;
+  a commit SHA alone cannot identify edited working-tree content.
+- **Someone invokes:** a client snapshots a named function, makes a local branch change, and
+  snapshots that same target again.
+- **Observable result:** two distinguishable source states with comparable observations and
+  explicit measurement failures. The client can retain both reports without server-side sessions.
+- **Independent demonstration:** a disposable tracked fixture returns stable evidence for unchanged
+  bytes and changed identity/counts after an edit, without creating a commit.
+- **User/stakeholder value:** a reviewer can inspect a local step against its baseline instead
+  of inferring design quality from the patch size.
+- **Acceptance checks:** meaningful red-green tests protect source identity and existing profile
+  semantics; missing or ambiguous targets and parse/measurement diagnostics remain explicit;
+  unsupported measures never become zero; focused and complete fast suites stay green.
+- **Still rejected:** historical source states, multi-target requests, untracked targets,
+  automatic target discovery, whole-system totals, semantic identity, and design verdicts.
+
+## Slice 2 — The same target at one immutable revision
+
+- **Admits:** an exact function selector at one Git commit, resolved to immutable source identity.
+- **Behavior:** read the selected committed source without checkout or target execution, using
+  the same measurement contract as Slice 1. Missing/deleted targets remain explicit observations.
+- **Someone invokes:** a client snapshots one function at a baseline commit and in the working tree.
+- **Observable result:** source-identified evidence from both states, with limits kept visible.
+- **Independent demonstration:** a fixture has committed baseline bytes and modified working-tree
+  bytes; the results differ appropriately and the repository remains unchanged by the queries.
+- **User/stakeholder value:** a baseline survives later edits without a second live checkout.
+- **Acceptance checks:** invalid revisions, missing source, unsupported syntax, and unchanged
+  revisions are tested; query results never mix current-tree and historical bytes.
+- **Still rejected:** batches, inferred rename/move identity, automatic scope expansion,
+  cross-function aggregation, semantic equivalence, and quality scores.
+
+## Later candidates — select after the early demonstrations
+
+- Admit a bounded explicit target batch so consumers can include owners, siblings, and callers.
+  Keep per-target source identity and missing/added/removed target status; do not silently drop
+  failed or unmatched targets or claim a rename establishes semantic identity.
+- Compare stored snapshots under compatible measurement contracts and declared scopes. Preserve
+  the individual measures and their coverage; do not sum per-function distinct operands or
+  structural paths and call the result whole-system complexity. Define any aggregation separately.
+- Let consumers repeat a bounded comparison at each implementation step and against the original
+  baseline. A static test mapping is not a test-run result; any supplied execution evidence needs
+  separate provenance and must not imply that otter-kr executed the target.
+
+Reassess value, uncertainty, and delivery constraints after each slice. Do not implement these
+later candidates merely because they are listed here.
+
+## Consumer validation
+
+Use otter-skills' behavioral evaluations to determine whether the supplied evidence improves
+agent decisions. Exercise a tiny green patch that adds divergent algorithms, a more virtuous
+pattern-based design reached through small tested steps, an extraction that merely relocates
+complexity, and an unnecessary pattern that worsens the design. Include affected existing code
+and callers. These evaluations belong to the consumer; otter-kr tests protect the correctness,
+coverage, provenance, determinism, and boundedness of the evidence those evaluations consume.

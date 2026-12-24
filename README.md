@@ -120,7 +120,14 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   `methods_truncated` and each method's field-access truncation flag.
 
 A structural measure returns a diagnostic when its syntax rules cannot produce a count.
-Other measurements in the same profile can still be available. For a change review, use
+Other measurements in the same profile can still be available. These are per-definition measures:
+adding distinct operand counts or structural path counts does not establish a whole-system total.
+Compare consistent scopes, including affected existing code, extracted owners, and callers; a lower
+count in the changed function may only show that machinery moved elsewhere. Primitive annotation
+density is syntactic evidence, not proof of a developed design. Consumers assess the resulting
+system across the virtues and choose a target design and small, working, tested steps toward it.
+See the [proposed design-state comparison plan](docs/design-state-comparison-plan.md) for the
+remaining snapshot and comparison work. For a change review, use
 `git_review_packet_files` with the changed paths, a history start timestamp
 (`since_unix_time`), and a `limit` to get file-level context. Then use
 `python_function_profiles` to inspect the changed definitions and follow their source
