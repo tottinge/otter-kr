@@ -354,6 +354,12 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Measure cyclomatic complexity in tracked Python files.",
     ),
     _TypedToolDescriptor(
+        "python.design_snapshot",
+        "python_design_snapshot",
+        "Request Python design-state evidence",
+        "Closed snapshot entry point; all source states return not_implemented.",
+    ),
+    _TypedToolDescriptor(
         "python.function_profile",
         "python_function_profile",
         "Profile an exact Python function",
@@ -1110,6 +1116,38 @@ def create_server() -> FastMCP:
     def python_complexity(repository_root: str) -> dict:
         """Measure cyclomatic complexity in tracked Python files."""
         return research(repository_root, _typed_tool("python.complexity").operation)
+
+    @read_only_tool(_typed_tool("python.design_snapshot"))
+    def python_design_snapshot(
+        repository_root: str, path: str, qualified_name: str, revision: str | None = None
+    ) -> dict:
+        """Keep design-state evidence closed until a source case is admitted."""
+        query = {
+            "repository_root": repository_root,
+            "path": path,
+            "qualified_name": qualified_name,
+        }
+        if revision is not None:
+            query["revision"] = revision
+        operation = _typed_tool("python.design_snapshot").operation
+        try:
+            if not Path(repository_root).is_absolute():
+                raise ValueError("repository_root must be an absolute path.")
+            FunctionTarget(path, qualified_name)
+            if revision is not None and not revision.strip():
+                raise ValueError("revision must be non-empty when supplied.")
+        except ValueError as error:
+            return {**_invalid_query(operation, repository_root, str(error)), "query": query}
+        return {
+            "schema_version": "1",
+            "status": "rejected",
+            "operation": operation,
+            "query": query,
+            "error": {
+                "code": "not_implemented",
+                "message": "Design-state snapshots have not been admitted yet.",
+            },
+        }
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:

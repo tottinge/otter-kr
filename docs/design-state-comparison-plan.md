@@ -1,7 +1,8 @@
 # Progressive admission plan: design-state evidence
 
-Status: proposed delivery plan. No new MCP operation or snapshot capability is shipped by this
-documentation slice. Existing tool contracts remain unchanged.
+Status: Slice 0 is implemented as the closed typed `python_design_snapshot` entry point.
+All source-state analysis remains unadmitted. Slices 1 and 2 and later candidates remain planned;
+existing tool contracts and the compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -19,14 +20,16 @@ for an explicit revision; this plan does not treat that omission as implemented 
 
 - **Admits:** one source-state and target shape at a time, beginning with a tracked current-tree
   Python function identified by relative path and qualified name.
-- **Default reject:** a stable structured unsupported response for non-admitted cases, distinct
-  from invalid input and unavailable source. Fix the concrete envelope in Slice 0.
+- **Default reject:** the existing version-1 rejection envelope with `error.code = not_implemented`
+  for valid but non-admitted source cases and `invalid_query` for malformed selector values.
+  Source availability checks belong to the later source admissions.
 - **End-to-end path:** typed MCP entry -> validated source/target selector -> bounded source read
   -> existing profile observations -> source-identified result or structured rejection.
-- **Compatibility:** introduce an additive entry point; preserve existing profile, review-packet,
-  and compatibility-router contracts. Finalize and test its name and schema in Slice 0.
+- **Compatibility:** the additive typed-only `python_design_snapshot` entry point preserves
+  existing profile, review-packet, and compatibility-router contracts. It takes `repository_root`,
+  `path`, `qualified_name`, and optional `revision`; the live MCP schema is authoritative.
 
-## Slice 0 — Start closed
+## Slice 0 — Start closed (implemented)
 
 - **Admits:** nothing useful through the new snapshot entry point.
 - **Behavior:** a well-formed snapshot request receives the stable unsupported response;
