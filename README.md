@@ -29,18 +29,29 @@ Structural complexity and evidence for semantic analysis remain development dire
 and class profiles, primitive density, carrier guards, variable clusters, object lifecycle, and
 external field rules provide observations for the consuming human or agent to interpret.
 
-### Design-state snapshots: closed entry point
+### Working-tree design-state snapshots
 
 `python_design_snapshot` accepts an absolute `repository_root`, a repository-relative Python
-`path`, a dotted `qualified_name`, and an optional non-empty `revision`. Omitting the revision
-selects a future working-tree snapshot; supplying it selects a future committed-source snapshot.
-Both source cases currently return a structured rejection with `error.code = not_implemented`.
-Malformed selector values return `invalid_query`; required fields and types follow the MCP schema.
-The tool echoes the selectors but does not read source, inspect repository existence, resolve
-revisions, or produce measurements yet. Rejection is not a successful empty snapshot.
+`path`, a dotted `qualified_name`, and an optional non-empty `revision`. Without a revision, it
+captures one tracked regular file's bytes and returns the selected function's existing profile
+measurements. It never imports or executes target code.
 
-This is a typed-only entry point, like the existing profile tools; the compatibility router's
-admitted operations are unchanged. The [design-state comparison plan](docs/design-state-comparison-plan.md)
+A successful report includes `measurement_contract_version`, a `source` record identifying the
+canonical repository root, relative path, byte count, and `content_sha256`, and a `profile` with
+measurements, match status, warnings, and per-measure diagnostics. Identity and measurements use
+one captured byte sequence, including uncommitted edits; no commit is required. Unchanged bytes
+and query inputs give deterministic evidence. The identity covers that file, not the whole system.
+The measurement contract starts at version `1`; counting or diagnostic semantic changes require
+an explicit version decision before old and new reports can be treated as comparable.
+
+Missing or ambiguous definitions and parse failures remain explicit profile observations, with
+no invented counts. Untracked files return `untracked_source`; deleted, unreadable, or symlinked
+tracked files return `source_unavailable`. Malformed selector values return `invalid_query`;
+required fields and types follow the MCP schema. Repository access failures use existing errors.
+
+Supplying `revision` still returns `not_implemented` without reading source or resolving that
+revision. This is a typed-only entry point, like the existing profile tools; the compatibility
+router's admitted operations are unchanged. The [design-state comparison plan](docs/design-state-comparison-plan.md)
 records the remaining admissions.
 
 ### Python structural complexity

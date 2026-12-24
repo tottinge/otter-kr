@@ -47,6 +47,7 @@ from otter_kr.python_behavioral_neighborhood import (
 from otter_kr.python_carrier_guards import find_carrier_guards
 from otter_kr.python_class_profile import ClassProfileQuery, profile_python_class
 from otter_kr.python_complexity import analyze_python_complexity
+from otter_kr.python_design_snapshot import SnapshotSourceError, snapshot_python_function
 from otter_kr.python_discriminations import find_type_discriminations
 from otter_kr.python_duplicates import compact_duplicate_helpers, find_duplicate_helpers
 from otter_kr.python_external_field_rules import find_external_field_rules
@@ -357,7 +358,7 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python.design_snapshot",
         "python_design_snapshot",
         "Request Python design-state evidence",
-        "Closed snapshot entry point; all source states return not_implemented.",
+        "Snapshot one tracked working-tree function with source identity and profile evidence.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -1121,7 +1122,7 @@ def create_server() -> FastMCP:
     def python_design_snapshot(
         repository_root: str, path: str, qualified_name: str, revision: str | None = None
     ) -> dict:
-        """Keep design-state evidence closed until a source case is admitted."""
+        """Capture one working-tree function; committed-source requests remain closed."""
         query = {
             "repository_root": repository_root,
             "path": path,
@@ -1133,11 +1134,27 @@ def create_server() -> FastMCP:
         try:
             if not Path(repository_root).is_absolute():
                 raise ValueError("repository_root must be an absolute path.")
-            FunctionTarget(path, qualified_name)
+            target = FunctionTarget(path, qualified_name)
             if revision is not None and not revision.strip():
                 raise ValueError("revision must be non-empty when supplied.")
         except ValueError as error:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
+        if revision is None:
+            try:
+                result = _run_operation(
+                    operation,
+                    repository_root,
+                    snapshot_python_function,
+                    query_object=target,
+                    requires_git_repository=True,
+                )
+            except SnapshotSourceError as error:
+                return {
+                    **_invalid_query(operation, repository_root, str(error)),
+                    "query": query,
+                    "error": {"code": error.code, "message": str(error)},
+                }
+            return {**result, "query": query}
         return {
             "schema_version": "1",
             "status": "rejected",
@@ -1145,7 +1162,7 @@ def create_server() -> FastMCP:
             "query": query,
             "error": {
                 "code": "not_implemented",
-                "message": "Design-state snapshots have not been admitted yet.",
+                "message": "Committed-source snapshots have not been admitted yet.",
             },
         }
 

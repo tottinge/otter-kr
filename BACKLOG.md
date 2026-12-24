@@ -42,11 +42,11 @@ make design judgments.
 | Consumer validation | Existing general dogfooding and regression corpus | Select a bounded study of the newer structural/profile evidence for semantic reasoning; no dedicated study is claimed complete here |
 
 The [design-state comparison plan](docs/design-state-comparison-plan.md) selects a proposed
-progressive delivery sequence for comparable design evidence. The closed typed
-`python_design_snapshot` path is implemented: valid selectors return `not_implemented`, malformed
-selectors return `invalid_query`, and source is not read. The next planned admission is one
-current-tree function snapshot, followed by historical-source support. Those analysis capabilities
-are not implemented yet. Reassess the later candidates after each demonstration.
+progressive delivery sequence for comparable design evidence. `python_design_snapshot` now
+captures one exact function in a tracked working-tree file, with content identity and existing
+profile measurements from the same bytes. Malformed and unavailable-source cases remain explicit;
+committed-source requests still return `not_implemented`. Historical-source support is the next
+planned admission. Reassess the later candidates after each demonstration.
 
 The remaining choices in the table are not a newly prioritized delivery order.
 KR-050–054 are complete. KR-055 is one continuing evidence area, not the entire remaining backlog.

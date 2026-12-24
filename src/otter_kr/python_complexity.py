@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.python_source import PythonSource
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +70,7 @@ def _collect_tracked_python_trees(
         try:
             if target_paths is not None and (path.resolve() != path or not path.is_file()):
                 raise OSError("Expected a regular tracked file.")
-            text = path.read_text(encoding="utf-8")
+            content = path.read_bytes()
         except OSError:
             if target_paths is None:
                 raise
@@ -81,29 +82,9 @@ def _collect_tracked_python_trees(
                 }
             )
             continue
-        except UnicodeError:
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
-            continue
-        try:
-            tree = ast.parse(text, filename=relative)
-        except SyntaxError as error:
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
-            continue
-        yield relative, tree
+        tree = PythonSource(relative, content).parse(warnings)
+        if tree is not None:
+            yield relative, tree
 
 
 def _collect_tracked_functions(

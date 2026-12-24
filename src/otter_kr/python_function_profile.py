@@ -11,8 +11,10 @@ from otter_kr.python_complexity import (
     _collect_tracked_functions,
     _CollectedFunction,
     _function_metrics,
+    _FunctionCollector,
 )
 from otter_kr.python_primitive_density import _measure_annotations, _parameter_annotations
+from otter_kr.python_source import PythonSource
 from otter_kr.python_structural_complexity import (
     COMPREHENSION_NODES,
     UnsupportedStructuralSyntax,
@@ -20,6 +22,8 @@ from otter_kr.python_structural_complexity import (
     count_operations,
     count_paths,
 )
+
+FUNCTION_PROFILE_CONTRACT_VERSION = "1"
 
 _DECISION_SITE_LIMIT = 16
 _ATTRIBUTE_SITE_LIMIT = 16
@@ -55,6 +59,17 @@ def _structural_measure(counter: Callable[[], int]) -> dict[str, object]:
 def profile_python_function(repository: Path, target: FunctionTarget) -> dict[str, object]:
     """Return metrics for the one definition matching the file and qualified name."""
     return _profiles_for_targets(repository, (target,))[0]
+
+
+def profile_python_source(source: PythonSource, qualified_name: str) -> dict[str, object]:
+    """Profile one exact name using the same captured bytes as the source identity."""
+    warnings: list[dict[str, str]] = []
+    tree = source.parse(warnings)
+    collector = _FunctionCollector(source.path)
+    if tree is not None:
+        collector.visit(tree)
+    matches = [item for item in collector.definitions if item.qualified_name == qualified_name]
+    return _profile_matches(matches, warnings)
 
 
 def profile_python_functions(

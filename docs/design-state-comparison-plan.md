@@ -1,8 +1,9 @@
 # Progressive admission plan: design-state evidence
 
-Status: Slice 0 is implemented as the closed typed `python_design_snapshot` entry point.
-All source-state analysis remains unadmitted. Slices 1 and 2 and later candidates remain planned;
-existing tool contracts and the compatibility router's operation set are unchanged.
+Status: Slices 0 and 1 are implemented through the typed `python_design_snapshot` entry point.
+One tracked working-tree file can supply a source-identified exact-function profile. Committed-source
+requests remain unadmitted. Slice 2 and later candidates remain planned; existing profile and
+review-packet contracts and the compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -29,7 +30,7 @@ for an explicit revision; this plan does not treat that omission as implemented 
   existing profile, review-packet, and compatibility-router contracts. It takes `repository_root`,
   `path`, `qualified_name`, and optional `revision`; the live MCP schema is authoritative.
 
-## Slice 0 — Start closed (implemented)
+## Slice 0 — Start closed (completed; working-tree case admitted by Slice 1)
 
 - **Admits:** nothing useful through the new snapshot entry point.
 - **Behavior:** a well-formed snapshot request receives the stable unsupported response;
@@ -44,7 +45,7 @@ for an explicit revision; this plan does not treat that omission as implemented 
   existing tools remain green; typed discovery and compatibility behavior are explicit.
 - **Still rejected:** every useful source-state snapshot and automatic design judgments.
 
-## Slice 1 — One exact function in the tracked working tree
+## Slice 1 — One exact function in the tracked working tree (implemented)
 
 - **Admits:** one exact existing function in one tracked current-tree Python file.
 - **Behavior:** return its profile, relative source coordinates, content identity, measurement
@@ -61,6 +62,10 @@ for an explicit revision; this plan does not treat that omission as implemented 
 - **Acceptance checks:** meaningful red-green tests protect source identity and existing profile
   semantics; missing or ambiguous targets and parse/measurement diagnostics remain explicit;
   unsupported measures never become zero; focused and complete fast suites stay green.
+- **Result contract:** `source` identifies captured file bytes with a content SHA-256 and byte
+  count; `measurement_contract_version` is `1`; `profile` preserves existing function-profile
+  observations and diagnostics. Untracked source returns `untracked_source`; missing, unreadable,
+  or symlinked tracked source returns `source_unavailable`. Only captured bytes are parsed.
 - **Still rejected:** historical source states, multi-target requests, untracked targets,
   automatic target discovery, whole-system totals, semantic identity, and design verdicts.
 
