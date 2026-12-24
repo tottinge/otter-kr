@@ -5,7 +5,7 @@ import pytest
 from fastmcp import Client
 
 from otter_kr.server import create_server
-from tests.support import git_repository, write_python
+from tests.support import git_commit, git_repository, write_python
 
 
 def snapshot(query: dict) -> dict:
@@ -64,21 +64,41 @@ def test_working_tree_snapshot_identifies_the_measured_source(tmp_path: Path) ->
     }
 
 
-@pytest.mark.parametrize("revision", ["HEAD", "does-not-exist"])
-def test_revision_snapshots_remain_closed(tmp_path: Path, revision: str) -> None:
+def test_committed_snapshot_uses_the_baseline_source(tmp_path: Path) -> None:
+    write_python(tmp_path, "pricing.py", "def price(amount: int):\n    return amount\n")
+    git_repository(tmp_path, "pricing.py")
+    baseline = git_commit(tmp_path, "baseline")
+    write_python(
+        tmp_path,
+        "pricing.py",
+        "def price(amount: int):\n    if amount < 0:\n        return 0\n    return amount\n",
+    )
     query = {
         "repository_root": str(tmp_path),
         "path": "pricing.py",
         "qualified_name": "price",
-        "revision": revision,
+        "revision": "HEAD",
     }
 
     report = snapshot(query)
 
-    assert report["status"] == "rejected"
+    assert report["status"] == "ok", report
     assert report["query"] == query
-    assert report["error"]["code"] == "not_implemented"
-    assert "data" not in report
+    data = report["data"]
+    assert data["source"]["kind"] == "commit"
+    assert data["source"]["commit_sha"] == baseline
+    assert data["source"]["path"] == "pricing.py"
+    assert data["source"]["repository_root"] == str(tmp_path.resolve())
+    assert data["source"]["byte_count"] == 42
+    assert data["source"]["content_sha256"] == (
+        "96dedb60584425b3cd517855320815874f68c65be6de9a3def237d4c3c94d13b"
+    )
+    assert data["source"]["blob_oid"]
+    assert data["profile"]["structural_complexity"]["paths"] == {"count": 1}
+    query.pop("revision")
+    current = snapshot(query)["data"]
+    assert current["profile"]["structural_complexity"]["paths"] == {"count": 2}
+    assert current["measurement_contract_version"] == data["measurement_contract_version"]
 
 
 @pytest.mark.parametrize(
@@ -134,13 +154,16 @@ def test_snapshot_contract_is_discoverable_without_changing_the_compatibility_ro
 
 
 def test_revision_snapshot_does_not_read_target_source(tmp_path: Path, monkeypatch) -> None:
+    write_python(tmp_path, "pricing.py", "def price(amount: int):\n    return amount\n")
+    git_repository(tmp_path, "pricing.py")
+    git_commit(tmp_path, "baseline")
     target = tmp_path / "pricing.py"
-    target.write_text('raise AssertionError("target must never execute")\n')
+    target.write_text('raise AssertionError("working tree must never execute")\n')
     original_open = Path.open
 
     def guard_source_read(path, *args, **kwargs):
         if path == target:
-            pytest.fail("Closed snapshot must not open target source")
+            pytest.fail("Committed snapshot must not open working-tree source")
         return original_open(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", guard_source_read)
@@ -154,7 +177,8 @@ def test_revision_snapshot_does_not_read_target_source(tmp_path: Path, monkeypat
         }
     )
 
-    assert report["error"]["code"] == "not_implemented"
+    assert report["status"] == "ok", report
+    assert report["data"]["profile"]["match_status"] == "found"
 
 
 def test_working_tree_edits_change_snapshot_identity_and_measurements(tmp_path: Path) -> None:
@@ -336,3 +360,84 @@ def test_working_tree_snapshot_never_executes_source(tmp_path: Path) -> None:
     assert report["status"] == "ok", report
     assert report["data"]["profile"]["match_status"] == "found"
     assert report["data"]["profile"]["function"]["line"] == 2
+
+
+@pytest.mark.parametrize("revision", ["does-not-exist", "--help", "HEAD:pricing.py"])
+def test_snapshot_rejects_revisions_that_do_not_name_a_commit(
+    tmp_path: Path, revision: str
+) -> None:
+    write_python(tmp_path, "pricing.py", "def price(): pass\n")
+    git_repository(tmp_path, "pricing.py")
+    git_commit(tmp_path, "baseline")
+    query = {
+        "repository_root": str(tmp_path),
+        "path": "pricing.py",
+        "qualified_name": "price",
+        "revision": revision,
+    }
+
+    report = snapshot(query)
+
+    assert report["status"] == "rejected"
+    assert report["query"] == query
+    assert report["error"]["code"] == "invalid_revision"
+    assert "data" not in report
+
+
+def test_committed_snapshot_remains_available_after_local_deletion(tmp_path: Path) -> None:
+    write_python(tmp_path, "pricing.py", "def price(): pass\n")
+    git_repository(tmp_path, "pricing.py")
+    baseline = git_commit(tmp_path, "baseline")
+    target = tmp_path / "pricing.py"
+    target.unlink()
+    index = (tmp_path / ".git/index").read_bytes()
+
+    report = snapshot(
+        {
+            "repository_root": str(tmp_path),
+            "path": "pricing.py",
+            "qualified_name": "price",
+            "revision": baseline,
+        }
+    )
+
+    assert report["status"] == "ok", report
+    assert report["data"]["source"]["commit_sha"] == baseline
+    assert report["data"]["profile"]["match_status"] == "found"
+    assert not target.exists()
+    assert (tmp_path / ".git/index").read_bytes() == index
+
+
+@pytest.mark.parametrize("missing", ["absent", "symlink"])
+def test_committed_snapshot_requires_a_regular_file_at_that_commit(
+    tmp_path: Path, missing: str
+) -> None:
+    write_python(tmp_path, "existing.py", "def price(): pass\n")
+    if missing == "symlink":
+        (tmp_path / "pricing.py").symlink_to("existing.py")
+        git_repository(tmp_path, "existing.py", "pricing.py")
+    else:
+        git_repository(tmp_path, "existing.py")
+    baseline = git_commit(tmp_path, "baseline")
+    if missing == "symlink":
+        (tmp_path / "pricing.py").unlink()
+    write_python(tmp_path, "pricing.py", "def price(): pass\n")
+
+    report = snapshot(
+        {
+            "repository_root": str(tmp_path),
+            "path": "pricing.py",
+            "qualified_name": "price",
+            "revision": "HEAD",
+        }
+    )
+
+    assert report["status"] == "rejected"
+    assert report["error"]["code"] == "source_unavailable"
+    assert report["error"]["source"] == {
+        "kind": "commit",
+        "repository_root": str(tmp_path.resolve()),
+        "commit_sha": baseline,
+        "path": "pricing.py",
+    }
+    assert "data" not in report

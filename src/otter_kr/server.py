@@ -1,6 +1,7 @@
 """FastMCP transport for repository evidence tools."""
 
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -47,7 +48,11 @@ from otter_kr.python_behavioral_neighborhood import (
 from otter_kr.python_carrier_guards import find_carrier_guards
 from otter_kr.python_class_profile import ClassProfileQuery, profile_python_class
 from otter_kr.python_complexity import analyze_python_complexity
-from otter_kr.python_design_snapshot import SnapshotSourceError, snapshot_python_function
+from otter_kr.python_design_snapshot import (
+    SnapshotSourceError,
+    snapshot_committed_function,
+    snapshot_python_function,
+)
 from otter_kr.python_discriminations import find_type_discriminations
 from otter_kr.python_duplicates import compact_duplicate_helpers, find_duplicate_helpers
 from otter_kr.python_external_field_rules import find_external_field_rules
@@ -358,7 +363,7 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python.design_snapshot",
         "python_design_snapshot",
         "Request Python design-state evidence",
-        "Snapshot one tracked working-tree function with source identity and profile evidence.",
+        "Snapshot one Python function from the working tree or a resolved Git commit.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -1122,7 +1127,7 @@ def create_server() -> FastMCP:
     def python_design_snapshot(
         repository_root: str, path: str, qualified_name: str, revision: str | None = None
     ) -> dict:
-        """Capture one working-tree function; committed-source requests remain closed."""
+        """Capture one function from working-tree bytes or an immutable Git commit."""
         query = {
             "repository_root": repository_root,
             "path": path,
@@ -1139,32 +1144,26 @@ def create_server() -> FastMCP:
                 raise ValueError("revision must be non-empty when supplied.")
         except ValueError as error:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
-        if revision is None:
-            try:
-                result = _run_operation(
-                    operation,
-                    repository_root,
-                    snapshot_python_function,
-                    query_object=target,
-                    requires_git_repository=True,
-                )
-            except SnapshotSourceError as error:
-                return {
-                    **_invalid_query(operation, repository_root, str(error)),
-                    "query": query,
-                    "error": {"code": error.code, "message": str(error)},
-                }
-            return {**result, "query": query}
-        return {
-            "schema_version": "1",
-            "status": "rejected",
-            "operation": operation,
-            "query": query,
-            "error": {
-                "code": "not_implemented",
-                "message": "Committed-source snapshots have not been admitted yet.",
-            },
-        }
+        analyzer = (
+            snapshot_python_function
+            if revision is None
+            else partial(snapshot_committed_function, revision=revision)
+        )
+        try:
+            result = _run_operation(
+                operation,
+                repository_root,
+                analyzer,
+                query_object=target,
+                requires_git_repository=True,
+            )
+        except SnapshotSourceError as error:
+            return {
+                **_invalid_query(operation, repository_root, str(error)),
+                "query": query,
+                "error": error.to_dict(),
+            }
+        return {**result, "query": query}
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:

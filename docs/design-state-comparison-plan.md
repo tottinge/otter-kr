@@ -1,9 +1,9 @@
 # Progressive admission plan: design-state evidence
 
-Status: Slices 0 and 1 are implemented through the typed `python_design_snapshot` entry point.
-One tracked working-tree file can supply a source-identified exact-function profile. Committed-source
-requests remain unadmitted. Slice 2 and later candidates remain planned; existing profile and
-review-packet contracts and the compatibility router's operation set are unchanged.
+Status: Slices 0, 1, and 2 are implemented through the typed `python_design_snapshot` entry point.
+One tracked working-tree file or regular blob at a resolved Git commit can supply a source-identified
+exact-function profile. Later candidates remain unadmitted; existing profile and review-packet
+contracts and the compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -15,7 +15,8 @@ it does not choose patterns, assign virtue scores, execute target code, or certi
 
 The immediate capability is reproducible, explicitly bounded source snapshots using the existing
 function-profile measurements. Historical review packets currently omit Python source evidence
-for an explicit revision; this plan does not treat that omission as implemented snapshot support.
+for an explicit revision; that existing packet boundary is unchanged. Historical function snapshots
+are supplied by the separate typed snapshot entry point.
 
 ## Admission boundary
 
@@ -69,7 +70,7 @@ for an explicit revision; this plan does not treat that omission as implemented 
 - **Still rejected:** historical source states, multi-target requests, untracked targets,
   automatic target discovery, whole-system totals, semantic identity, and design verdicts.
 
-## Slice 2 — The same target at one immutable revision
+## Slice 2 — The same target at one immutable revision (implemented)
 
 - **Admits:** an exact function selector at one Git commit, resolved to immutable source identity.
 - **Behavior:** read the selected committed source without checkout or target execution, using
@@ -81,6 +82,10 @@ for an explicit revision; this plan does not treat that omission as implemented 
 - **User/stakeholder value:** a baseline survives later edits without a second live checkout.
 - **Acceptance checks:** invalid revisions, missing source, unsupported syntax, and unchanged
   revisions are tested; query results never mix current-tree and historical bytes.
+- **Result contract:** `source.kind` is `commit`; `commit_sha` is the resolved immutable commit
+  and `blob_oid` identifies the selected regular blob. Both source cases use measurement contract
+  version `1`. `invalid_revision` distinguishes a failed commit resolution; `source_unavailable`
+  preserves the resolved commit and path in `error.source` when the requested file is unavailable.
 - **Still rejected:** batches, inferred rename/move identity, automatic scope expansion,
   cross-function aggregation, semantic equivalence, and quality scores.
 

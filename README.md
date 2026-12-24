@@ -29,7 +29,7 @@ Structural complexity and evidence for semantic analysis remain development dire
 and class profiles, primitive density, carrier guards, variable clusters, object lifecycle, and
 external field rules provide observations for the consuming human or agent to interpret.
 
-### Working-tree design-state snapshots
+### Source-identified design-state snapshots
 
 `python_design_snapshot` accepts an absolute `repository_root`, a repository-relative Python
 `path`, a dotted `qualified_name`, and an optional non-empty `revision`. Without a revision, it
@@ -49,10 +49,27 @@ no invented counts. Untracked files return `untracked_source`; deleted, unreadab
 tracked files return `source_unavailable`. Malformed selector values return `invalid_query`;
 required fields and types follow the MCP schema. Repository access failures use existing errors.
 
-Supplying `revision` still returns `not_implemented` without reading source or resolving that
-revision. This is a typed-only entry point, like the existing profile tools; the compatibility
-router's admitted operations are unchanged. The [design-state comparison plan](docs/design-state-comparison-plan.md)
-records the remaining admissions.
+With `revision`, the tool resolves the requested commit-ish once and reads the exact regular
+file blob from that immutable commit. The `source` record has `kind = commit`, the resolved
+`commit_sha`, and `blob_oid`, alongside the same byte identity and profile contract used for
+working-tree snapshots. Historical evidence does not read current source or require a checkout;
+it remains available when that file has changed or disappeared locally. Paths are matched literally.
+
+A revision that cannot resolve to a commit returns `invalid_revision`. A missing or non-regular
+file at that commit returns `source_unavailable`, with the resolved commit and path retained in
+`error.source`. Missing function definitions and parse/measurement diagnostics stay in the profile,
+just as they do for working-tree source. Queries do not modify the working tree or index.
+
+For a baseline comparison, call the tool with `revision` set to the baseline commit or ref, then
+call it with the same path and qualified name and omit `revision`. Check the resolved source
+identity, measurement contract, and coverage before comparing the profiles. Repeat the current
+query after each small, working, tested step; the consumer still assesses the resulting design
+across the virtues and includes affected owners and callers in its investigation.
+
+This is a typed-only entry point, like the existing profile tools; the compatibility router's
+admitted operations are unchanged. Batching, automatic design comparisons, inferred rename identity,
+and whole-system totals are not admitted. The [design-state comparison plan](docs/design-state-comparison-plan.md)
+records the remaining candidates.
 
 ### Python structural complexity
 
