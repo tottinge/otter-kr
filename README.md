@@ -67,7 +67,7 @@ query after each small, working, tested step; the consumer still assesses the re
 across the virtues and includes affected owners and callers in its investigation.
 
 This is a typed-only entry point, like the existing profile tools; the compatibility router's
-admitted operations are unchanged. Automatic design comparisons, inferred rename identity,
+admitted operations are unchanged. Automatic design judgments, inferred rename identity,
 and whole-system totals are not admitted. The [design-state comparison plan](docs/design-state-comparison-plan.md)
 records the remaining candidates.
 
@@ -102,18 +102,30 @@ scope, call the batch tool with a baseline `revision`, then repeat the same targ
 revision after each verified step. Inspect coverage and source identities before interpreting
 measurement changes; missing targets do not establish that complexity was removed.
 
-### Captured-report comparison: closed entry point
+### Captured-report comparison
 
-`python_compare_design_snapshots` takes two report objects, `before` and `after`, without a
-repository argument. It is currently closed: every object-pair request returns the version-1
-rejection envelope with `error.code = not_implemented`. It does not report deltas, a quality score,
-or a no-change verdict. Object arguments are schema-checked; their report contents are not yet
-interpreted. Missing or incorrectly typed arguments use normal MCP schema validation.
+`python_compare_design_snapshots(before, after)` compares two captured `python.design_snapshots`
+batch reports containing exactly one matching target. Both reports must have complete coverage,
+a found function, no profile warnings, all three structural counts, and measurement contract `1`.
+Repository identity, path, and qualified name must match. Each query root must exactly equal its
+captured absolute source root; reports captured through root aliases remain unadmitted.
+Working-tree and committed sources can be compared in either direction.
 
-The entry point does not reopen repositories or recalculate profiles. Its rejection has an empty
-`query` rather than duplicating both captured reports. The next admission will establish comparable
-scope, measurement contract, and evidence coverage before any measurement changes are reported.
-See the [comparison admission plan](docs/design-state-comparison-plan.md#comparison-admission-boundary).
+The result preserves each side's source identity and function location, reports individual
+`operands`, `operations`, and `paths` counts, and gives signed `after - before` deltas.
+Zero deltas describe those observations only. There is no aggregate complexity, virtue score,
+or judgment about whether the resulting design is better.
+
+Incomplete, malformed, and multi-target reports return `not_implemented`; supported report shapes
+with mismatched scope or measurement contracts return `incompatible_scope` or
+`incompatible_contract`. Conflicting observations for the same content identity return
+`inconsistent_evidence`. Unavailable measurements never become zero counts or no-change claims.
+Missing or incorrectly typed arguments follow normal MCP schema validation.
+
+Comparison works offline on supplied observations: it does not reopen repositories, recalculate
+profiles, or certify report authenticity. Both success and rejection envelopes have an empty
+`query`, avoiding duplication of report payloads. See the
+[comparison admission plan](docs/design-state-comparison-plan.md#comparison-admission-boundary).
 
 ### Python structural complexity
 

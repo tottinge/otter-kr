@@ -2,8 +2,8 @@
 
 Status: Slices 0–2 are implemented through the typed `python_design_snapshot` entry point.
 Slice 3 adds `python_design_snapshots` for explicit working-tree batches; Slice 4 admits the same
-scope at one resolved commit. Comparison Slice 0 establishes a closed captured-report entry point;
-actual comparisons remain unadmitted. Existing profile and review-packet contracts and the
+scope at one resolved commit. Comparison Slice 0 establishes the captured-report entry point;
+Comparison Slice 1 admits complete matching single-target batch reports. Existing profile and review-packet contracts and the
 compatibility router's operation set are unchanged.
 
 ## Target and responsibility
@@ -131,16 +131,16 @@ are supplied by the separate typed snapshot entry point.
 
 ## Comparison admission boundary
 
-- **Admits:** captured-report pairs one shape or measurement field set at a time; no useful
-  comparison case is admitted yet.
+- **Admits:** captured-report pairs one shape or measurement field set at a time; the first
+  complete single-target batch shape is admitted by Comparison Slice 1.
 - **Default reject:** a version-1 rejection with `not_implemented`, distinct from a comparison
   result or a no-change verdict. Missing or incorrectly typed arguments follow MCP schema validation.
 - **End-to-end path:** typed `python_compare_design_snapshots(before, after)` -> object input schema
-  -> admission guard -> explicit rejection, then validated evidence comparison in later admissions.
+  -> typed report validation -> explicit rejection or provenance-preserving structural comparison.
 - **Responsibility:** compare supplied observations without reopening repositories, executing
   target code, certifying authenticity, assigning virtue scores, or choosing a design.
 
-## Comparison Slice 0 — Start closed (implemented)
+## Comparison Slice 0 — Start closed (completed; first case admitted by Slice 1)
 
 - **Admits:** no useful comparison case. Both arguments are required report objects.
 - **Behavior:** all object-pair requests return `not_implemented`; no deltas or no-change claims
@@ -157,11 +157,31 @@ are supplied by the separate typed snapshot entry point.
 - **Still rejected:** every actual comparison, incompatible or malformed report contents, partial
   evidence, automatic scope discovery, inferred identity, aggregate complexity, and quality scores.
 
+## Comparison Slice 1 — One complete matching target (implemented)
+
+- **Admits:** version-1 `python.design_snapshots` reports with exactly one target each, complete
+  coverage, a found function, no profile warnings, and all three structural counts. Query roots
+  must equal captured absolute roots; scope and supported measurement contract `1` must match.
+  Source kinds may be working-tree or committed, in either direction. Target renames are not inferred.
+- **Someone invokes:** a reviewer captures one target at a baseline commit and again after a
+  verified step, then supplies both reports without a repository request.
+- **Observable result:** matching scope, per-side source identity/function location/counts,
+  and signed `after - before` deltas for operands, operations, and paths. No totals or quality verdict.
+- **User/stakeholder value:** reviewers can inspect changes in captured observations while still
+  assessing the resulting system design across all virtues and affected callers.
+- **Guardrails:** malformed, incomplete, and multi-target reports return `not_implemented`;
+  supported shapes with incompatible scope/contracts reject explicitly. Conflicting observations
+  for identical content identities return `inconsistent_evidence`. Reports are supplied observations,
+  not authenticated captures. No repository IO, target execution, or input mutation occurs.
+- **Acceptance checks:** actual committed/working-tree capture comparison, positive and negative
+  deltas, unchanged evidence with real zero counts, offline operation, explicit missing/diagnostic
+  and malformed evidence rejection, incompatible scopes/contracts, conflicting same-content evidence,
+  transport rejection envelopes, and unchanged existing capabilities.
+- **Still unadmitted:** partial/multiple-target reports, root aliases differing from captured roots,
+  inferred rename identity, aggregation, design preference, and virtue scoring.
+
 ## Later candidates — select after the early demonstrations
 
-- Select the first complete captured-report shape for comparison: explicit matching scope,
-  compatible measurement contracts, and available measurements. Establish validators and provenance
-  before reporting per-target changes; unavailable evidence must not become zero or a no-change claim.
 - Widen comparison shapes only after the first demonstration. Preserve individual measures and
   coverage; do not sum per-function distinct operands or structural paths and call the result
   whole-system complexity. Define any aggregation separately.

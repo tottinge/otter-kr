@@ -1,49 +1,69 @@
 import asyncio
+from copy import deepcopy
 from pathlib import Path
 
+import pytest
 from fastmcp import Client
 
+from otter_kr.python_snapshot_comparison import SnapshotComparisonError, compare_design_snapshots
 from otter_kr.server import create_server
-from tests.support import git_repository, write_python
+from tests.support import git_commit, git_repository, write_python
 
 
-def test_comparison_stays_explicitly_closed_for_captured_reports(tmp_path: Path) -> None:
+def test_single_target_comparison_preserves_provenance_and_reports_counts(tmp_path: Path) -> None:
     write_python(tmp_path, "owner.py", "def owner(): return 1\n")
     git_repository(tmp_path, "owner.py")
+    git_commit(tmp_path, "Capture baseline")
     query = {
         "repository_root": str(tmp_path),
         "targets": [{"path": "owner.py", "qualified_name": "owner"}],
     }
 
-    async def compare() -> dict:
+    async def compare() -> tuple[dict, dict, dict]:
         async with Client(create_server()) as client:
-            before = (await client.call_tool("python_design_snapshots", query)).data
+            before = (
+                await client.call_tool("python_design_snapshots", {**query, "revision": "HEAD"})
+            ).data
             write_python(
                 tmp_path, "owner.py", "def owner(flag):\n    if flag: return 1\n    return 0\n"
             )
             after = (await client.call_tool("python_design_snapshots", query)).data
-            assert (
-                before["data"]["snapshots"][0]["source"] != after["data"]["snapshots"][0]["source"]
-            )
-            return (
+            result = (
                 await client.call_tool(
                     "python_compare_design_snapshots",
                     {"before": before, "after": after},
                 )
             ).data
+            return before, after, result
 
-    report = asyncio.run(compare())
+    before, after, report = asyncio.run(compare())
 
-    assert report == {
-        "schema_version": "1",
-        "status": "rejected",
-        "operation": "python.compare_design_snapshots",
-        "query": {},
-        "error": {
-            "code": "not_implemented",
-            "message": "Captured design-state comparison has not been admitted yet.",
-        },
-    }
+    assert report["status"] == "ok", report
+    assert report["operation"] == "python.compare_design_snapshots"
+    assert report["query"] == {}
+    data = report["data"]
+    assert data["language"] == "python"
+    assert data["measurement_contract_version"] == "1"
+    assert data["scope"] == query
+    assert data["comparisons"] == [
+        {
+            "target": query["targets"][0],
+            "before": {
+                "source": before["data"]["snapshots"][0]["source"],
+                "function": before["data"]["snapshots"][0]["profile"]["function"],
+                "counts": {"operands": 1, "operations": 0, "paths": 1},
+            },
+            "after": {
+                "source": after["data"]["snapshots"][0]["source"],
+                "function": after["data"]["snapshots"][0]["profile"]["function"],
+                "counts": {"operands": 3, "operations": 0, "paths": 2},
+            },
+            "delta": {"operands": 2, "operations": 0, "paths": 1},
+        }
+    ]
+
+    reverse = compare_design_snapshots(after, before)
+    assert reverse["comparisons"][0]["delta"] == {"operands": -2, "operations": 0, "paths": -1}
 
 
 def test_comparison_contract_takes_reports_without_a_repository_request() -> None:
@@ -92,3 +112,179 @@ def test_closed_comparison_does_not_research_sources(monkeypatch) -> None:
     assert report["error"]["code"] == "not_implemented"
     assert report["query"] == {}
     assert "data" not in report
+
+
+@pytest.fixture
+def captured_report(tmp_path: Path) -> dict:
+    write_python(tmp_path, "owner.py", "def owner(): pass\n")
+    git_repository(tmp_path, "owner.py")
+    git_commit(tmp_path, "Capture baseline")
+
+    async def capture() -> dict:
+        async with Client(create_server()) as client:
+            return (
+                await client.call_tool(
+                    "python_design_snapshots",
+                    {
+                        "repository_root": str(tmp_path),
+                        "targets": [{"path": "owner.py", "qualified_name": "owner"}],
+                        "revision": "HEAD",
+                    },
+                )
+            ).data
+
+    return asyncio.run(capture())
+
+
+def test_unchanged_committed_and_working_reports_compare_offline(captured_report, monkeypatch):
+    from otter_kr import server
+    from otter_kr.git_files import GitCliFileSource
+
+    after = deepcopy(captured_report)
+    del after["query"]["revision"]
+    source = after["data"]["snapshots"][0]["source"]
+    source["kind"] = "working_tree"
+    del source["commit_sha"], source["blob_oid"]
+    original = deepcopy((captured_report, after))
+
+    def deny_research(*args, **kwargs):
+        raise AssertionError("Comparison must use only captured evidence")
+
+    monkeypatch.setattr(server, "GitRepository", deny_research)
+    monkeypatch.setattr(GitCliFileSource, "resolve_commit", deny_research)
+    monkeypatch.setattr(GitCliFileSource, "python_files", deny_research)
+    monkeypatch.setattr(Path, "resolve", deny_research)
+    result = compare_design_snapshots(captured_report, after)
+
+    comparison = result["comparisons"][0]
+    assert comparison["before"]["counts"] == {"operands": 0, "operations": 0, "paths": 1}
+    assert comparison["delta"] == {"operands": 0, "operations": 0, "paths": 0}
+    assert comparison["before"]["source"]["kind"] == "commit"
+    assert comparison["after"]["source"]["kind"] == "working_tree"
+    assert set(result) == {"language", "measurement_contract_version", "scope", "comparisons"}
+    assert (captured_report, after) == original
+
+
+def set_report_field(report, path, value):
+    owner = report
+    for key in path[:-1]:
+        owner = owner[key]
+    owner[path[-1]] = value
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("status",), "rejected"),
+        (("schema_version",), "2"),
+        (("operation",), "python.design_snapshot"),
+        (("data", "coverage", "captured_targets"), 0),
+        (("data", "coverage", "profiled_targets"), 0),
+        (("data", "snapshots", 0, "status"), "rejected"),
+        (("data", "snapshots", 0, "profile", "match_status"), "not_found"),
+        (("data", "snapshots", 0, "profile", "match_status"), "ambiguous"),
+        (("data", "snapshots", 0, "profile", "match_status"), "unavailable"),
+        (("data", "snapshots", 0, "profile", "warnings"), [{"code": "invalid_python"}]),
+        (
+            ("data", "snapshots", 0, "profile", "structural_complexity", "operations"),
+            {"diagnostic": "unsupported"},
+        ),
+        (("data", "snapshots", 0, "profile", "structural_complexity", "operands"), {}),
+        (("data", "snapshots", 0, "profile", "structural_complexity", "operands"), {"count": True}),
+        (("data", "snapshots", 0, "profile", "structural_complexity", "operands"), {"count": "0"}),
+        (("data", "snapshots", 0, "profile", "structural_complexity", "operands"), {"count": -1}),
+        (("data", "snapshots", 0, "profile", "structural_complexity", "paths"), {"count": 0}),
+        (("data", "snapshots", 0, "source", "path"), "different.py"),
+        (("data", "snapshots", 0, "source", "content_sha256"), "invalid"),
+        (("data", "snapshots", 0, "profile", "function", "qualified_name"), "different"),
+        (("query", "repository_root"), "/alias/root"),
+        (("query", "revision"), None),
+    ],
+)
+def test_incomplete_or_inconsistent_reports_are_not_admitted(captured_report, path, value):
+    after = deepcopy(captured_report)
+    set_report_field(after, path, value)
+
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(captured_report, after)
+
+    assert failure.value.code == "not_implemented"
+    assert failure.value.side == "after"
+
+
+def test_multiple_targets_remain_unadmitted(captured_report):
+    after = deepcopy(captured_report)
+    after["query"]["targets"].append({"path": "other.py", "qualified_name": "other"})
+    after["data"]["snapshots"].append(deepcopy(after["data"]["snapshots"][0]))
+    after["data"]["coverage"] = dict.fromkeys(
+        ["requested_targets", "captured_targets", "profiled_targets"], 2
+    )
+    with pytest.raises(SnapshotComparisonError, match="single-target"):
+        compare_design_snapshots(captured_report, after)
+
+
+@pytest.mark.parametrize("field", ["root", "target"])
+def test_different_scopes_are_incompatible(captured_report, field):
+    after = deepcopy(captured_report)
+    if field == "root":
+        after["query"]["repository_root"] = "/another/repository"
+        after["data"]["snapshots"][0]["source"]["repository_root"] = "/another/repository"
+    else:
+        after["query"]["targets"][0]["qualified_name"] = "another"
+        after["data"]["snapshots"][0]["target"]["qualified_name"] = "another"
+        after["data"]["snapshots"][0]["profile"]["function"]["qualified_name"] = "another"
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(captured_report, after)
+    assert failure.value.code == "incompatible_scope"
+
+
+@pytest.mark.parametrize(("before_version", "after_version"), [("1", "2"), ("2", "2")])
+def test_unknown_measurement_contracts_are_incompatible(
+    captured_report, before_version, after_version
+):
+    after = deepcopy(captured_report)
+    captured_report["data"]["measurement_contract_version"] = before_version
+    after["data"]["measurement_contract_version"] = after_version
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(captured_report, after)
+    assert failure.value.code == "incompatible_contract"
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("profile", "structural_complexity", "operands", "count"), 3),
+        (("source", "byte_count"), 999),
+        (("profile", "function", "end_line"), 2),
+    ],
+)
+def test_identical_bytes_cannot_have_conflicting_observations(captured_report, path, value):
+    after = deepcopy(captured_report)
+    set_report_field(after["data"]["snapshots"][0], path, value)
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(captured_report, after)
+    assert failure.value.code == "inconsistent_evidence"
+
+
+def test_incompatible_reports_return_rejection_without_payloads(captured_report):
+    after = deepcopy(captured_report)
+    after["data"]["measurement_contract_version"] = "unknown"
+
+    async def invoke():
+        async with Client(create_server()) as client:
+            return (
+                await client.call_tool(
+                    "python_compare_design_snapshots",
+                    {
+                        "before": captured_report,
+                        "after": after,
+                    },
+                )
+            ).data
+
+    result = asyncio.run(invoke())
+    assert result["status"] == "rejected"
+    assert result["error"]["code"] == "incompatible_contract"
+    assert result["query"] == {}
+    assert "data" not in result
+    assert "content_sha256" not in str(result)

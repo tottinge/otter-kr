@@ -75,6 +75,7 @@ from otter_kr.python_names import find_names
 from otter_kr.python_neighborhood import find_python_neighborhood
 from otter_kr.python_object_lifecycle import find_object_lifecycle
 from otter_kr.python_primitive_density import analyze_primitive_density
+from otter_kr.python_snapshot_comparison import SnapshotComparisonError, compare_design_snapshots
 from otter_kr.python_structural_complexity import (
     analyze_python_structural_complexity,
     supports_structural_measure,
@@ -379,7 +380,7 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python.compare_design_snapshots",
         "python_compare_design_snapshots",
         "Compare captured design-state reports",
-        "Closed comparison entry point; captured reports return not_implemented.",
+        "Compare structural counts for one complete, matching target in captured batch reports.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -1221,17 +1222,19 @@ def create_server() -> FastMCP:
 
     @read_only_tool(_typed_tool("python.compare_design_snapshots"))
     def python_compare_design_snapshots(before: dict, after: dict) -> dict:
-        """Reject comparison explicitly until a captured-report case is admitted."""
-        return {
-            "schema_version": "1",
-            "status": "rejected",
-            "operation": _typed_tool("python.compare_design_snapshots").operation,
-            "query": {},
-            "error": {
-                "code": "not_implemented",
-                "message": "Captured design-state comparison has not been admitted yet.",
-            },
-        }
+        """Compare one complete target from matching captured Python scopes."""
+        operation = _typed_tool("python.compare_design_snapshots").operation
+        try:
+            data = compare_design_snapshots(before, after)
+        except SnapshotComparisonError as error:
+            return {
+                "schema_version": "1",
+                "status": "rejected",
+                "operation": operation,
+                "query": {},
+                "error": error.to_dict(),
+            }
+        return EvidenceEnvelope(operation, {}, data).to_dict()
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:

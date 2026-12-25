@@ -49,10 +49,11 @@ Malformed revisions and unavailable source remain explicit, including immutable 
 missing committed paths. `python_design_snapshots` admits an explicit batch of 1–16 distinct
 targets from the working tree or one resolved commit, retaining request order, per-target failures,
 and coverage. Each selected file is captured and parsed once; historical batches resolve the
-revision once for the entire scope. `python_compare_design_snapshots` establishes a closed
-captured-report boundary: object-pair requests return `not_implemented` without repository research
-or a fabricated comparison. Admitting comparable report shapes and measurements remains the next
-comparison work to select.
+revision once for the entire scope. `python_compare_design_snapshots` now compares complete
+single-target batch reports with matching repository/target identity and supported measurement
+contracts, preserving source provenance and reporting individual structural count deltas offline.
+Incomplete, malformed, and multi-target reports remain unadmitted; mismatched supported shapes
+reject explicitly. Widening the comparison scope remains a later admission to select.
 
 The remaining choices in the table are not a newly prioritized delivery order.
 KR-050–054 are complete. KR-055 is one continuing evidence area, not the entire remaining backlog.
