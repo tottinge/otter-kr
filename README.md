@@ -102,6 +102,19 @@ scope, call the batch tool with a baseline `revision`, then repeat the same targ
 revision after each verified step. Inspect coverage and source identities before interpreting
 measurement changes; missing targets do not establish that complexity was removed.
 
+### Captured-report comparison: closed entry point
+
+`python_compare_design_snapshots` takes two report objects, `before` and `after`, without a
+repository argument. It is currently closed: every object-pair request returns the version-1
+rejection envelope with `error.code = not_implemented`. It does not report deltas, a quality score,
+or a no-change verdict. Object arguments are schema-checked; their report contents are not yet
+interpreted. Missing or incorrectly typed arguments use normal MCP schema validation.
+
+The entry point does not reopen repositories or recalculate profiles. Its rejection has an empty
+`query` rather than duplicating both captured reports. The next admission will establish comparable
+scope, measurement contract, and evidence coverage before any measurement changes are reported.
+See the [comparison admission plan](docs/design-state-comparison-plan.md#comparison-admission-boundary).
+
 ### Python structural complexity
 
 Call `python_structural_complexity` with a `repository_root` and a `measure`. The report

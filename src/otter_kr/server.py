@@ -376,6 +376,12 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Snapshot 1–16 exact functions from working-tree bytes or one resolved Git commit.",
     ),
     _TypedToolDescriptor(
+        "python.compare_design_snapshots",
+        "python_compare_design_snapshots",
+        "Compare captured design-state reports",
+        "Closed comparison entry point; captured reports return not_implemented.",
+    ),
+    _TypedToolDescriptor(
         "python.function_profile",
         "python_function_profile",
         "Profile an exact Python function",
@@ -1212,6 +1218,20 @@ def create_server() -> FastMCP:
             else partial(snapshot_committed_functions, revision=revision)
         )
         return _run_snapshot(operation, repository_root, analyzer, selection, query)
+
+    @read_only_tool(_typed_tool("python.compare_design_snapshots"))
+    def python_compare_design_snapshots(before: dict, after: dict) -> dict:
+        """Reject comparison explicitly until a captured-report case is admitted."""
+        return {
+            "schema_version": "1",
+            "status": "rejected",
+            "operation": _typed_tool("python.compare_design_snapshots").operation,
+            "query": {},
+            "error": {
+                "code": "not_implemented",
+                "message": "Captured design-state comparison has not been admitted yet.",
+            },
+        }
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:

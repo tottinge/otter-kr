@@ -2,8 +2,9 @@
 
 Status: Slices 0–2 are implemented through the typed `python_design_snapshot` entry point.
 Slice 3 adds `python_design_snapshots` for explicit working-tree batches; Slice 4 admits the same
-scope at one resolved commit. Later candidates remain unadmitted; existing profile and review-packet
-contracts and the compatibility router's operation set are unchanged.
+scope at one resolved commit. Comparison Slice 0 establishes a closed captured-report entry point;
+actual comparisons remain unadmitted. Existing profile and review-packet contracts and the
+compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -128,11 +129,42 @@ are supplied by the separate typed snapshot entry point.
 - **Still rejected:** automatic scope discovery, stored-report comparison, inferred semantic or
   rename identity, aggregate complexity, and quality scores.
 
+## Comparison admission boundary
+
+- **Admits:** captured-report pairs one shape or measurement field set at a time; no useful
+  comparison case is admitted yet.
+- **Default reject:** a version-1 rejection with `not_implemented`, distinct from a comparison
+  result or a no-change verdict. Missing or incorrectly typed arguments follow MCP schema validation.
+- **End-to-end path:** typed `python_compare_design_snapshots(before, after)` -> object input schema
+  -> admission guard -> explicit rejection, then validated evidence comparison in later admissions.
+- **Responsibility:** compare supplied observations without reopening repositories, executing
+  target code, certifying authenticity, assigning virtue scores, or choosing a design.
+
+## Comparison Slice 0 — Start closed (implemented)
+
+- **Admits:** no useful comparison case. Both arguments are required report objects.
+- **Behavior:** all object-pair requests return `not_implemented`; no deltas or no-change claims
+  are emitted. Rejections use an empty `query` to avoid copying both report payloads.
+- **Someone invokes:** a consumer captures a before/after batch report pair and passes both
+  envelopes to the new typed entry point.
+- **Observable result:** a stable rejection that cannot be mistaken for an empty comparison.
+- **Independent demonstration:** actual captures have changed source identities; comparison still
+  rejects explicitly. Discovery exposes only `before` and `after`, with read-only annotations.
+- **User/stakeholder value:** clients can integrate with a clear comparison contract while useful
+  cases remain closed, without treating missing implementation as evidence of unchanged design.
+- **Acceptance checks:** end-to-end captured-report invocation, required object schema, explicit
+  rejection, no repository research, no copied report payload, and existing capabilities remain green.
+- **Still rejected:** every actual comparison, incompatible or malformed report contents, partial
+  evidence, automatic scope discovery, inferred identity, aggregate complexity, and quality scores.
+
 ## Later candidates — select after the early demonstrations
 
-- Compare stored snapshots under compatible measurement contracts and declared scopes. Preserve
-  the individual measures and their coverage; do not sum per-function distinct operands or
-  structural paths and call the result whole-system complexity. Define any aggregation separately.
+- Select the first complete captured-report shape for comparison: explicit matching scope,
+  compatible measurement contracts, and available measurements. Establish validators and provenance
+  before reporting per-target changes; unavailable evidence must not become zero or a no-change claim.
+- Widen comparison shapes only after the first demonstration. Preserve individual measures and
+  coverage; do not sum per-function distinct operands or structural paths and call the result
+  whole-system complexity. Define any aggregation separately.
 - Let consumers repeat a bounded comparison at each implementation step and against the original
   baseline. A static test mapping is not a test-run result; any supplied execution evidence needs
   separate provenance and must not imply that otter-kr executed the target.
