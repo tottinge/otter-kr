@@ -49,9 +49,12 @@ from otter_kr.python_carrier_guards import find_carrier_guards
 from otter_kr.python_class_profile import ClassProfileQuery, profile_python_class
 from otter_kr.python_complexity import analyze_python_complexity
 from otter_kr.python_design_snapshot import (
+    MAX_SNAPSHOT_TARGETS,
+    SnapshotSelection,
     SnapshotSourceError,
     snapshot_committed_function,
     snapshot_python_function,
+    snapshot_python_functions,
 )
 from otter_kr.python_discriminations import find_type_discriminations
 from otter_kr.python_duplicates import compact_duplicate_helpers, find_duplicate_helpers
@@ -364,6 +367,12 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_design_snapshot",
         "Request Python design-state evidence",
         "Snapshot one Python function from the working tree or a resolved Git commit.",
+    ),
+    _TypedToolDescriptor(
+        "python.design_snapshots",
+        "python_design_snapshots",
+        "Snapshot selected Python functions",
+        "Snapshot 1–16 exact working-tree functions, retaining per-target source and failures.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -1163,6 +1172,31 @@ def create_server() -> FastMCP:
                 "query": query,
                 "error": error.to_dict(),
             }
+        return {**result, "query": query}
+
+    @read_only_tool(_typed_tool("python.design_snapshots"))
+    def python_design_snapshots(
+        repository_root: str,
+        targets: Annotated[
+            list[FunctionTarget], Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
+        ],
+    ) -> dict:
+        """Snapshot an explicit bounded working-tree scope in request order."""
+        operation = _typed_tool("python.design_snapshots").operation
+        query = {"repository_root": repository_root, "targets": [asdict(t) for t in targets]}
+        try:
+            if not Path(repository_root).is_absolute():
+                raise ValueError("repository_root must be an absolute path.")
+            selection = SnapshotSelection(tuple(targets))
+        except ValueError as error:
+            return {**_invalid_query(operation, repository_root, str(error)), "query": query}
+        result = _run_operation(
+            operation,
+            repository_root,
+            snapshot_python_functions,
+            query_object=selection,
+            requires_git_repository=True,
+        )
         return {**result, "query": query}
 
     @read_only_tool(_typed_tool("python.function_profile"))

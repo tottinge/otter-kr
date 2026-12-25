@@ -67,9 +67,33 @@ query after each small, working, tested step; the consumer still assesses the re
 across the virtues and includes affected owners and callers in its investigation.
 
 This is a typed-only entry point, like the existing profile tools; the compatibility router's
-admitted operations are unchanged. Batching, automatic design comparisons, inferred rename identity,
+admitted operations are unchanged. Automatic design comparisons, inferred rename identity,
 and whole-system totals are not admitted. The [design-state comparison plan](docs/design-state-comparison-plan.md)
 records the remaining candidates.
+
+### Bounded working-tree snapshot batches
+
+`python_design_snapshots` takes an absolute `repository_root` and a `targets` list of 1–16 distinct
+`{path, qualified_name}` selectors. Select affected owners, siblings, and callers explicitly;
+the tool does not discover or widen the scope. The `revision` argument is not admitted for batches
+yet; historical requests can still use the single-target tool.
+
+The result echoes the requested scope and returns one `snapshots` row per target in request order.
+Each row identifies its target and has either `status = ok` with `source` and `profile`, or
+`status = rejected` with an `error`. Files are captured and parsed once per batch, so sibling
+functions share the same file identity. Capture across different files is not an atomic repository
+snapshot. Queries do not execute target code or edit the repository.
+
+`coverage` reports `requested_targets`, `captured_targets`, and `profiled_targets`. Captured means
+source bytes were available; profiled means one matching definition was found. Profile warnings,
+ambiguities, and unsupported measurements remain explicit. A top-level `ok` means the batch was
+processed, even when every row is rejected; inspect the rows and coverage. Unavailable targets
+are never dropped, and duplicate selectors are rejected before capture. Schema validation rejects
+empty or oversized requests and malformed selectors.
+
+These counts describe evidence coverage, not overall design quality. The consumer evaluates the
+resulting design across the virtues, including affected code outside the diff; do not add per-function
+operand or path counts and present the sum as whole-system complexity.
 
 ### Python structural complexity
 

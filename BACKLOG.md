@@ -46,8 +46,10 @@ progressive delivery sequence for comparable design evidence. `python_design_sna
 captures one exact function from a tracked working-tree file or a regular blob at a resolved
 Git commit, with content identity and the same profile measurements from the captured bytes.
 Malformed revisions and unavailable source remain explicit, including immutable provenance for
-missing committed paths. Consumers can retain baseline and intermediate-state reports; automatic
-comparison and batching remain candidates to reassess after this demonstration.
+missing committed paths. `python_design_snapshots` also admits an explicit working-tree batch of
+1–16 distinct targets, retaining request order, per-target failures, and coverage. Each selected
+file is captured and parsed once. Historical batches and automatic comparison remain candidates
+to reassess after this demonstration.
 
 The remaining choices in the table are not a newly prioritized delivery order.
 KR-050–054 are complete. KR-055 is one continuing evidence area, not the entire remaining backlog.

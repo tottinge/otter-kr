@@ -63,13 +63,24 @@ def profile_python_function(repository: Path, target: FunctionTarget) -> dict[st
 
 def profile_python_source(source: PythonSource, qualified_name: str) -> dict[str, object]:
     """Profile one exact name using the same captured bytes as the source identity."""
+    return profile_python_source_functions(source, (qualified_name,))[0]
+
+
+def profile_python_source_functions(
+    source: PythonSource, qualified_names: Sequence[str]
+) -> list[dict[str, object]]:
+    """Parse captured bytes once and retain one profile per requested name."""
     warnings: list[dict[str, str]] = []
     tree = source.parse(warnings)
     collector = _FunctionCollector(source.path)
     if tree is not None:
         collector.visit(tree)
-    matches = [item for item in collector.definitions if item.qualified_name == qualified_name]
-    return _profile_matches(matches, warnings)
+    return [
+        _profile_matches(
+            [item for item in collector.definitions if item.qualified_name == name], warnings
+        )
+        for name in qualified_names
+    ]
 
 
 def profile_python_functions(

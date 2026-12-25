@@ -1,5 +1,9 @@
 """Source-identified function snapshots from working-tree or committed bytes."""
 
+from collections.abc import Collection
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
 from otter_kr.git_files import (
     CommittedFileUnavailable,
     GitCliFileSource,
@@ -10,8 +14,23 @@ from otter_kr.python_function_profile import (
     FUNCTION_PROFILE_CONTRACT_VERSION,
     FunctionTarget,
     profile_python_source,
+    profile_python_source_functions,
 )
 from otter_kr.python_source import PythonSource
+
+MAX_SNAPSHOT_TARGETS = 16
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotSelection:
+    targets: tuple[FunctionTarget, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "targets", tuple(self.targets))
+        if not 1 <= len(self.targets) <= MAX_SNAPSHOT_TARGETS:
+            raise ValueError(f"Select 1–{MAX_SNAPSHOT_TARGETS} exact function targets.")
+        if len(set(self.targets)) != len(self.targets):
+            raise ValueError("Snapshot targets must be distinct.")
 
 
 class SnapshotSourceError(RuntimeError):
@@ -32,8 +51,17 @@ class SnapshotSourceError(RuntimeError):
 def snapshot_python_function(
     repository: GitRepository, target: FunctionTarget
 ) -> dict[str, object]:
-    path = repository.root / target.path
-    if path not in GitCliFileSource().python_files(repository.root):
+    source = _working_tree_source(
+        repository, target.path, GitCliFileSource().python_files(repository.root)
+    )
+    return _source_snapshot(repository, source, target.qualified_name, {"kind": "working_tree"})
+
+
+def _working_tree_source(
+    repository: GitRepository, relative_path: str, tracked_paths: Collection[Path]
+) -> PythonSource:
+    path = repository.root / relative_path
+    if path not in tracked_paths:
         raise SnapshotSourceError("untracked_source", "Snapshot source must be tracked by Git.")
     try:
         if path.resolve() != path or not path.is_file():
@@ -43,12 +71,7 @@ def snapshot_python_function(
         raise SnapshotSourceError(
             "source_unavailable", "Could not read a regular tracked source file."
         ) from error
-    return _source_snapshot(
-        repository,
-        PythonSource(target.path, content),
-        target.qualified_name,
-        {"kind": "working_tree"},
-    )
+    return PythonSource(relative_path, content)
 
 
 def snapshot_committed_function(
@@ -86,10 +109,56 @@ def _source_snapshot(
     return {
         "language": "python",
         "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
-        "source": {
-            "repository_root": str(repository.root),
-            **provenance,
-            **source.identity(),
-        },
+        "source": _source_metadata(repository, source, provenance),
         "profile": profile_python_source(source, qualified_name),
+    }
+
+
+def _source_metadata(
+    repository: GitRepository, source: PythonSource, provenance: dict[str, str]
+) -> dict[str, object]:
+    return {"repository_root": str(repository.root), **provenance, **source.identity()}
+
+
+def snapshot_python_functions(
+    repository: GitRepository, selection: SnapshotSelection
+) -> dict[str, object]:
+    targets = selection.targets
+    groups: dict[str, list[FunctionTarget]] = {}
+    for target in targets:
+        groups.setdefault(target.path, []).append(target)
+    tracked = set(GitCliFileSource().python_files(repository.root))
+    by_target = {}
+    for path, group in groups.items():
+        try:
+            source = _working_tree_source(repository, path, tracked)
+        except SnapshotSourceError as error:
+            for target in group:
+                by_target[target] = {
+                    "target": asdict(target),
+                    "status": "rejected",
+                    "error": error.to_dict(),
+                }
+        else:
+            identity = _source_metadata(repository, source, {"kind": "working_tree"})
+            profiles = profile_python_source_functions(source, [t.qualified_name for t in group])
+            for target, profile in zip(group, profiles, strict=True):
+                by_target[target] = {
+                    "target": asdict(target),
+                    "status": "ok",
+                    "source": identity,
+                    "profile": profile,
+                }
+    rows = [by_target[target] for target in targets]
+    return {
+        "language": "python",
+        "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
+        "coverage": {
+            "requested_targets": len(targets),
+            "captured_targets": sum(row["status"] == "ok" for row in rows),
+            "profiled_targets": sum(
+                row["status"] == "ok" and row["profile"]["match_status"] == "found" for row in rows
+            ),
+        },
+        "snapshots": rows,
     }

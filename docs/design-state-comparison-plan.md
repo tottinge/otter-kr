@@ -1,9 +1,9 @@
 # Progressive admission plan: design-state evidence
 
-Status: Slices 0, 1, and 2 are implemented through the typed `python_design_snapshot` entry point.
-One tracked working-tree file or regular blob at a resolved Git commit can supply a source-identified
-exact-function profile. Later candidates remain unadmitted; existing profile and review-packet
-contracts and the compatibility router's operation set are unchanged.
+Status: Slices 0–2 are implemented through the typed `python_design_snapshot` entry point.
+Slice 3 adds `python_design_snapshots` for explicit working-tree batches. Historical batches and
+later candidates remain unadmitted; existing profile and review-packet contracts and the
+compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -89,11 +89,31 @@ are supplied by the separate typed snapshot entry point.
 - **Still rejected:** batches, inferred rename/move identity, automatic scope expansion,
   cross-function aggregation, semantic equivalence, and quality scores.
 
+## Slice 3 — An explicit working-tree scope (implemented)
+
+- **Admits:** 1–16 distinct exact function targets in the working tree, through the typed
+  `python_design_snapshots` entry point. The selectors are relative Python paths and qualified names.
+- **Behavior:** retain one ordered result or rejection per requested target, including missing,
+  ambiguous, or unparseable definitions. Capture and parse each selected file once.
+- **Someone invokes:** a client lists an affected owner, sibling, and caller in one batch request.
+- **Observable result:** the echoed scope, per-target source identities and profiles or errors,
+  and requested/captured/profiled target counts. No unsuccessful target silently disappears.
+- **Independent demonstration:** an interleaved selection spans two files and an unavailable target;
+  all rows retain request order. If a file changes after capture, its sibling profiles still use
+  the same captured bytes. Unselected source is not parsed.
+- **User/stakeholder value:** reviewers can consider affected code outside the diff with a bounded,
+  explicit evidence request rather than repeatedly inspecting isolated changed functions.
+- **Acceptance checks:** admitted bounds and duplicate rejection, mixed and all-failed coverage,
+  one capture/parse per file, explicit parse diagnostics, typed discovery, and unchanged single-target
+  behavior pass focused and full-suite checks. Cross-file capture makes no atomic-state claim.
+- **Still rejected:** historical batches (`revision` is not in this batch schema), automatic scope
+  discovery, design comparisons, inferred rename identity, aggregate complexity, and quality scores.
+
 ## Later candidates — select after the early demonstrations
 
-- Admit a bounded explicit target batch so consumers can include owners, siblings, and callers.
-  Keep per-target source identity and missing/added/removed target status; do not silently drop
-  failed or unmatched targets or claim a rename establishes semantic identity.
+- Consider a historical batch using the same explicit selection. Resolve the requested revision
+  once for the entire batch, then read only that commit's regular blobs. Preserve unavailable-target
+  provenance and request order without implying semantic identity or automatically matching renames.
 - Compare stored snapshots under compatible measurement contracts and declared scopes. Preserve
   the individual measures and their coverage; do not sum per-function distinct operands or
   structural paths and call the result whole-system complexity. Define any aggregation separately.
