@@ -408,3 +408,109 @@ def test_historical_batch_reads_and_parses_each_file_once(tmp_path: Path, monkey
     assert report["data"]["coverage"]["profiled_targets"] == 2
     assert files == [(baseline, "owner.py")]
     assert parsed == ["owner.py"]
+
+
+def capture_single_and_batch(query: dict, target: dict) -> tuple[dict, dict]:
+    async def capture():
+        async with Client(create_server()) as client:
+            single = (await client.call_tool("python_design_snapshot", {**query, **target})).data
+            batch = (
+                await client.call_tool(
+                    "python_design_snapshots",
+                    {
+                        **query,
+                        "targets": [target],
+                    },
+                )
+            ).data
+            return single, batch
+
+    return asyncio.run(capture())
+
+
+@pytest.mark.parametrize("revision", [None, "HEAD"])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def selected(): return 1\n",
+        "def different(): pass\n",
+        "def selected(\n",
+    ],
+)
+def test_single_and_batch_captures_preserve_the_same_evidence(tmp_path: Path, revision, source):
+    write_python(tmp_path, "selected.py", source)
+    git_repository(tmp_path, "selected.py")
+    git_commit(tmp_path, "Capture characterization")
+    target = {"path": "selected.py", "qualified_name": "selected"}
+    query = {"repository_root": str(tmp_path)}
+    if revision is not None:
+        query["revision"] = revision
+
+    single, batch = capture_single_and_batch(query, target)
+
+    assert single["status"] == batch["status"] == "ok"
+    row = batch["data"]["snapshots"][0]
+    assert row["target"] == target
+    assert row["status"] == "ok"
+    assert single["data"]["source"] == row["source"]
+    assert single["data"]["profile"] == row["profile"]
+    assert (
+        single["data"]["measurement_contract_version"]
+        == batch["data"]["measurement_contract_version"]
+    )
+
+
+@pytest.mark.parametrize("revision", [None, "HEAD"])
+def test_single_and_batch_capture_keep_unavailable_source_errors(tmp_path: Path, revision):
+    write_python(tmp_path, "tracked.py", "def selected(): pass\n")
+    git_repository(tmp_path, "tracked.py")
+    git_commit(tmp_path, "Capture characterization")
+    target = {"path": "absent.py", "qualified_name": "selected"}
+    query = {"repository_root": str(tmp_path)}
+    if revision is not None:
+        query["revision"] = revision
+
+    single, batch = capture_single_and_batch(query, target)
+
+    assert single["status"] == "rejected"
+    assert batch["status"] == "ok"
+    row = batch["data"]["snapshots"][0]
+    assert row["status"] == "rejected"
+    assert row["error"] == single["error"]
+    assert batch["data"]["coverage"] == {
+        "requested_targets": 1,
+        "captured_targets": 0,
+        "profiled_targets": 0,
+    }
+
+
+@pytest.mark.parametrize("tool", ["python_design_snapshot", "python_design_snapshots"])
+def test_invalid_target_precedes_invalid_revision(tmp_path: Path, tool):
+    target = {"path": "selected.py", "qualified_name": "selected"}
+    selectors = (
+        {"path": "../selected.py", "qualified_name": "selected"}
+        if tool == "python_design_snapshot"
+        else {"targets": [target, target]}
+    )
+
+    async def invoke():
+        async with Client(create_server()) as client:
+            return (
+                await client.call_tool(
+                    tool,
+                    {
+                        "repository_root": str(tmp_path),
+                        "revision": " ",
+                        **selectors,
+                    },
+                )
+            ).data
+
+    report = asyncio.run(invoke())
+
+    assert report["error"]["code"] == "invalid_query"
+    assert report["error"]["message"] == (
+        "path must be a repository-relative Python file."
+        if tool == "python_design_snapshot"
+        else "Snapshot targets must be distinct."
+    )

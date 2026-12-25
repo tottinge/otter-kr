@@ -72,13 +72,33 @@ class SnapshotSourceError(RuntimeError):
         return error
 
 
-def snapshot_python_function(
-    repository: GitRepository, target: FunctionTarget
-) -> dict[str, object]:
-    source = _working_tree_snapshot(
-        repository, target.path, tracked=GitCliFileSource().python_files(repository.root)
-    )
-    return source.snapshot(target.qualified_name)
+@dataclass(frozen=True, slots=True)
+class SnapshotState:
+    """A requested source state that binds one reader for either capture shape."""
+
+    revision: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.revision is not None and not self.revision.strip():
+            raise ValueError("revision must be non-empty when supplied.")
+
+    def snapshot_function(
+        self, repository: GitRepository, target: FunctionTarget
+    ) -> dict[str, object]:
+        capture = self.bind(repository)
+        return capture(target.path).snapshot(target.qualified_name)
+
+    def snapshot_functions(
+        self, repository: GitRepository, selection: SnapshotSelection
+    ) -> dict[str, object]:
+        return _snapshot_selection(selection, self.bind(repository))
+
+    def bind(self, repository: GitRepository) -> Callable[[str], SnapshotSource]:
+        if self.revision is None:
+            tracked = set(GitCliFileSource().python_files(repository.root))
+            return partial(_working_tree_snapshot, repository, tracked=tracked)
+        commit = _resolve_snapshot_commit(repository, self.revision)
+        return partial(_committed_snapshot, commit)
 
 
 def _working_tree_snapshot(
@@ -104,13 +124,6 @@ def _working_tree_source(
             "source_unavailable", "Could not read a regular tracked source file."
         ) from error
     return PythonSource(relative_path, content)
-
-
-def snapshot_committed_function(
-    repository: GitRepository, target: FunctionTarget, *, revision: str
-) -> dict[str, object]:
-    commit = _resolve_snapshot_commit(repository, revision)
-    return _committed_snapshot(commit, target.path).snapshot(target.qualified_name)
 
 
 def _resolve_snapshot_commit(repository: GitRepository, revision: str) -> GitCommitSource:
@@ -139,22 +152,6 @@ def _committed_snapshot(commit: GitCommitSource, path: str) -> SnapshotSource:
         commit.repository,
         {"kind": "commit", "commit_sha": committed.commit_sha, "blob_oid": committed.blob_oid},
     )
-
-
-def snapshot_python_functions(
-    repository: GitRepository, selection: SnapshotSelection
-) -> dict[str, object]:
-    tracked = set(GitCliFileSource().python_files(repository.root))
-    return _snapshot_selection(
-        selection, partial(_working_tree_snapshot, repository, tracked=tracked)
-    )
-
-
-def snapshot_committed_functions(
-    repository: GitRepository, selection: SnapshotSelection, *, revision: str
-) -> dict[str, object]:
-    commit = _resolve_snapshot_commit(repository, revision)
-    return _snapshot_selection(selection, partial(_committed_snapshot, commit))
 
 
 def _snapshot_selection(

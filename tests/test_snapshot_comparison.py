@@ -199,6 +199,8 @@ def set_report_field(report, path, value):
         (("data", "snapshots", 0, "profile", "function", "qualified_name"), "different"),
         (("query", "repository_root"), "/alias/root"),
         (("query", "revision"), None),
+        (("query", "revision"), ""),
+        (("query", "revision"), "   "),
     ],
 )
 def test_incomplete_or_inconsistent_reports_are_not_admitted(captured_report, path, value):

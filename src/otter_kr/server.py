@@ -1,7 +1,6 @@
 """FastMCP transport for repository evidence tools."""
 
 from dataclasses import asdict, dataclass
-from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -52,10 +51,7 @@ from otter_kr.python_design_snapshot import (
     MAX_SNAPSHOT_TARGETS,
     SnapshotSelection,
     SnapshotSourceError,
-    snapshot_committed_function,
-    snapshot_committed_functions,
-    snapshot_python_function,
-    snapshot_python_functions,
+    SnapshotState,
 )
 from otter_kr.python_discriminations import find_type_discriminations
 from otter_kr.python_duplicates import compact_duplicate_helpers, find_duplicate_helpers
@@ -1181,16 +1177,10 @@ def create_server() -> FastMCP:
             if not Path(repository_root).is_absolute():
                 raise ValueError("repository_root must be an absolute path.")
             target = FunctionTarget(path, qualified_name)
-            if revision is not None and not revision.strip():
-                raise ValueError("revision must be non-empty when supplied.")
+            state = SnapshotState(revision)
         except ValueError as error:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
-        analyzer = (
-            snapshot_python_function
-            if revision is None
-            else partial(snapshot_committed_function, revision=revision)
-        )
-        return _run_snapshot(operation, repository_root, analyzer, target, query)
+        return _run_snapshot(operation, repository_root, state.snapshot_function, target, query)
 
     @read_only_tool(_typed_tool("python.design_snapshots"))
     def python_design_snapshots(
@@ -1209,16 +1199,10 @@ def create_server() -> FastMCP:
             if not Path(repository_root).is_absolute():
                 raise ValueError("repository_root must be an absolute path.")
             selection = SnapshotSelection(tuple(targets))
-            if revision is not None and not revision.strip():
-                raise ValueError("revision must be non-empty when supplied.")
+            state = SnapshotState(revision)
         except ValueError as error:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
-        analyzer = (
-            snapshot_python_functions
-            if revision is None
-            else partial(snapshot_committed_functions, revision=revision)
-        )
-        return _run_snapshot(operation, repository_root, analyzer, selection, query)
+        return _run_snapshot(operation, repository_root, state.snapshot_functions, selection, query)
 
     @read_only_tool(_typed_tool("python.compare_design_snapshots"))
     def python_compare_design_snapshots(before: dict, after: dict) -> dict:

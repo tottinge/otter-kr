@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from otter_kr.python_design_snapshot import MAX_SNAPSHOT_TARGETS, SnapshotSelection
+from otter_kr.python_design_snapshot import MAX_SNAPSHOT_TARGETS, SnapshotSelection, SnapshotState
 from otter_kr.python_function_profile import FUNCTION_PROFILE_CONTRACT_VERSION, FunctionTarget
 
 
@@ -156,8 +156,7 @@ class _CompleteReport(_ReportObject):
             count != len(targets) for count in self.data.coverage.model_dump().values()
         ):
             raise ValueError("Coverage and captured rows must match the requested scope.")
-        if self.query.revision is not None and not self.query.revision.strip():
-            raise ValueError("A supplied revision must be non-empty.")
+        SnapshotState(self.query.revision)
         sources: dict[str, _SourceIdentity] = {}
         for row in self.data.snapshots:
             source = row.source
