@@ -228,3 +228,72 @@ def test_bounded_admission_preserves_error_precedence_and_request_echo(
             "message": f"A positive {field} is required for git.example.",
         },
     }
+
+
+@pytest.mark.parametrize(
+    ("error", "uses_overrides"),
+    [
+        (None, False),
+        (GitHistoryValidationError("bad history"), True),
+        (InvalidGitRepository("not a repository"), True),
+        (ValueError("legacy repository error"), True),
+        (GitFileSourceError(("git",), 1, "failed"), False),
+    ],
+)
+def test_runner_query_overrides_remove_fields_only_from_validation_rejections(
+    error, uses_overrides
+):
+    def analyzer(repository):
+        if error is not None:
+            raise error
+        return {}
+
+    result = _run_operation(
+        "python.example",
+        RepositoryCommand.prepare("/repo", analyzer),
+        term="",
+        terms=("original", "names"),
+        limit=2,
+        query_detail="compact",
+        validation_query={
+            "term": None,
+            "terms": ("requested", "names"),
+            "limit": None,
+            "detail": None,
+        },
+    )
+
+    assert result["query"] == (
+        {"repository_root": "/repo", "terms": ["requested", "names"]}
+        if uses_overrides
+        else {
+            "repository_root": "/repo",
+            "term": "",
+            "terms": ["original", "names"],
+            "limit": 2,
+            "detail": "compact",
+        }
+    )
+
+
+def test_runner_access_failure_preserves_command_diagnostics():
+    def analyzer(repository):
+        raise GitFileSourceError(("git", "ls-files"), 17, "permission denied")
+
+    result = _run_operation(
+        "python.example", RepositoryCommand.prepare("/repo", analyzer), term="focus"
+    )
+
+    assert result == {
+        "schema_version": "1",
+        "status": "rejected",
+        "operation": "python.example",
+        "query": {"repository_root": "/repo", "term": "focus"},
+        "error": {
+            "code": "repository_access_failed",
+            "message": "permission denied",
+            "command": ["git", "ls-files"],
+            "returncode": 17,
+            "stderr": "permission denied",
+        },
+    }

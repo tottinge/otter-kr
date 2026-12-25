@@ -9,7 +9,6 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from otter_kr.change_evidence import collect_term_change_evidence
-from otter_kr.evidence_envelope import EvidenceEnvelope
 from otter_kr.git_branch_growth import collect_branch_additions
 from otter_kr.git_cli_history import GitCliHistory, GitHistoryValidationError
 from otter_kr.git_cochange import collect_global_cochange
@@ -83,6 +82,7 @@ from otter_kr.python_tests import find_tests_for_symbol
 from otter_kr.python_variable_cluster import find_variable_cluster, find_variable_occurrences
 from otter_kr.repository_command import RepositoryCommand, propagate_value_error
 from otter_kr.representation_inventory import collect_representation_inventory
+from otter_kr.response_context import ResponseContext
 from otter_kr.review_packet import collect_review_packet
 from otter_kr.seed_evidence import project_python_neighborhood
 
@@ -614,128 +614,27 @@ def _typed_tool(operation: str) -> _TypedToolDescriptor:
     return _TYPED_TOOL_BY_OPERATION[operation]
 
 
-def _query(
-    repository_root: str,
-    term: str | None = None,
-    since_unix_time: int | None = None,
-    limit: int | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
-    terms: list[str] | tuple[str, ...] | None = None,
-    detail: str | None = None,
-) -> dict:
-    query = {"repository_root": repository_root}
-    if term is not None:
-        query["term"] = term
-    if terms is not None:
-        query["terms"] = list(terms)
-    if since_unix_time is not None:
-        query["since_unix_time"] = since_unix_time
-    if limit is not None:
-        query["limit"] = limit
-    if left_path is not None:
-        query["left_path"] = left_path
-    if right_path is not None:
-        query["right_path"] = right_path
-    if detail is not None:
-        query["detail"] = detail
-    return query
-
-
-def _success(
-    operation: str,
-    repository_root: str,
-    data: dict,
-    term: str | None = None,
-    terms: list[str] | tuple[str, ...] | None = None,
-    since_unix_time: int | None = None,
-    limit: int | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
-    detail: str | None = None,
-) -> dict:
-    return EvidenceEnvelope(
-        operation,
-        _query(
-            repository_root,
-            term,
-            since_unix_time,
-            limit,
-            left_path,
-            right_path,
-            terms,
-            detail,
-        ),
-        data,
-    ).to_dict()
-
-
-def _invalid_query(
-    operation: str,
-    repository_root: str,
-    message: str,
-    *,
-    term: str | None = None,
-    terms: list[str] | tuple[str, ...] | None = None,
-    since_unix_time: int | None = None,
-    limit: int | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
-    detail: str | None = None,
-) -> dict:
-    return {
-        "schema_version": "1",
-        "status": "rejected",
-        "operation": operation,
-        "query": _query(
-            repository_root,
-            term,
-            since_unix_time,
-            limit,
-            left_path,
-            right_path,
-            terms,
-            detail,
-        ),
-        "error": {
-            "code": "invalid_query",
-            "message": message,
-        },
-    }
+def _invalid_query(operation: str, repository_root: str, message: str, **query: object) -> dict:
+    return ResponseContext.for_repository(operation, repository_root, **query).reject(
+        "invalid_query", message
+    )
 
 
 def _not_implemented(operation: str, repository_root: str) -> dict:
-    return {
-        "schema_version": "1",
-        "status": "rejected",
-        "operation": operation,
-        "query": _query(repository_root),
-        "error": {
-            "code": "not_implemented",
-            "message": "Variable-cluster evidence has not been admitted yet.",
-        },
-    }
+    return ResponseContext.for_repository(operation, repository_root).reject(
+        "not_implemented", "Variable-cluster evidence has not been admitted yet."
+    )
 
 
-def _not_admitted(
-    operation: str,
-    repository_root: str,
-    valid_operations: tuple[str, ...],
-) -> dict:
-    return {
-        "schema_version": "1",
-        "status": "rejected",
-        "operation": operation,
-        "query": _query(repository_root),
-        "error": {
-            "code": "not_implemented",
-            "message": "No repository research capabilities have been admitted yet.",
-            "correction": {
-                "action": "Retry with one of the admitted operation names.",
-                "valid_operations": list(valid_operations),
-            },
+def _not_admitted(operation: str, repository_root: str, valid_operations: tuple[str, ...]) -> dict:
+    return ResponseContext.for_repository(operation, repository_root).reject(
+        "not_implemented",
+        "No repository research capabilities have been admitted yet.",
+        correction={
+            "action": "Retry with one of the admitted operation names.",
+            "valid_operations": list(valid_operations),
         },
-    }
+    )
 
 
 def dispatch_research(
@@ -748,61 +647,6 @@ def dispatch_research(
     if spec is None:
         return _not_admitted(request.operation, request.repository_root, registry.names())
     return spec.execute(request, context)
-
-
-def _not_a_repository(
-    operation: str,
-    repository_root: str,
-    error: ValueError,
-    term: str | None = None,
-    terms: tuple[str, ...] | None = None,
-    since_unix_time: int | None = None,
-    limit: int | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
-    detail: str | None = None,
-) -> dict:
-    return {
-        "schema_version": "1",
-        "status": "rejected",
-        "operation": operation,
-        "query": _query(
-            repository_root, term, since_unix_time, limit, left_path, right_path, terms, detail
-        ),
-        "error": {
-            "code": "not_a_repository",
-            "message": str(error),
-        },
-    }
-
-
-def _repository_access_failed(
-    operation: str,
-    repository_root: str,
-    error: GitFileSourceError,
-    term: str | None = None,
-    terms: tuple[str, ...] | None = None,
-    since_unix_time: int | None = None,
-    limit: int | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
-    detail: str | None = None,
-) -> dict:
-    return {
-        "schema_version": "1",
-        "status": "rejected",
-        "operation": operation,
-        "query": _query(
-            repository_root, term, since_unix_time, limit, left_path, right_path, terms, detail
-        ),
-        "error": {
-            "code": "repository_access_failed",
-            "message": str(error),
-            "command": list(error.command),
-            "returncode": error.returncode,
-            "stderr": error.stderr,
-        },
-    }
 
 
 def _run_operation(
@@ -818,54 +662,41 @@ def _run_operation(
     validation_query: dict[str, object] | None = None,
     query_detail: str | None = None,
 ) -> dict:
-    repository_root = command.repository_root
-    error_query = {
-        "term": term,
-        "terms": terms,
-        "since_unix_time": since_unix_time,
-        "limit": limit,
-        "left_path": left_path,
-        "right_path": right_path,
-        "detail": query_detail,
-        **(validation_query or {}),
-    }
+    response = ResponseContext.for_repository(
+        operation,
+        command.repository_root,
+        term=term,
+        terms=terms,
+        since_unix_time=since_unix_time,
+        limit=limit,
+        left_path=left_path,
+        right_path=right_path,
+        detail=query_detail,
+    )
+    return _execute_operation(command, response, validation_query=validation_query)
+
+
+def _execute_operation(
+    command: RepositoryCommand,
+    response: ResponseContext,
+    *,
+    validation_query: dict[str, object] | None = None,
+) -> dict:
     try:
         report = command.execute()
     except (GitHistoryValidationError, InvalidBehavioralSeed) as error:
-        return _invalid_query(operation, repository_root, str(error), **error_query)
+        return response.validation_rejection("invalid_query", str(error), validation_query)
     except InvalidGitRepository as error:
-        return _not_a_repository(operation, repository_root, error, **error_query)
+        return response.validation_rejection("not_a_repository", str(error), validation_query)
     except ValueError as error:
-        return _not_a_repository(
-            operation, repository_root, command.value_error_policy(error), **error_query
+        return response.validation_rejection(
+            "not_a_repository", str(command.value_error_policy(error)), validation_query
         )
     except GitFileSourceError as error:
-        return _repository_access_failed(
-            operation,
-            repository_root,
-            error,
-            term,
-            terms,
-            since_unix_time,
-            limit,
-            left_path,
-            right_path,
-            query_detail,
-        )
+        return response.access_failure(error)
 
     data = report.to_dict() if hasattr(report, "to_dict") else report
-    return _success(
-        operation,
-        repository_root,
-        data,
-        term,
-        terms,
-        since_unix_time,
-        limit,
-        left_path,
-        right_path,
-        query_detail,
-    )
+    return response.success(data)
 
 
 def _run_bounded(
@@ -891,26 +722,18 @@ def _run_bounded(
 
 
 def _run_snapshot(
-    operation: str,
-    repository_root: str,
-    analyzer,
-    selector: object,
-    query: dict[str, object],
+    operation: str, repository_root: str, analyzer, selector: object, query: dict[str, object]
 ) -> dict:
+    response = ResponseContext(operation, query)
     try:
-        result = _run_operation(
-            operation,
+        return _execute_operation(
             RepositoryCommand.prepare(
                 repository_root, analyzer, selector, repository_factory=GitRepository
             ),
+            response,
         )
     except SnapshotSourceError as error:
-        return {
-            **_invalid_query(operation, repository_root, str(error)),
-            "query": query,
-            "error": error.to_dict(),
-        }
-    return {**result, "query": query}
+        return response.reject(**error.to_dict())
 
 
 def create_server() -> FastMCP:
@@ -1131,7 +954,7 @@ def create_server() -> FastMCP:
             target = FunctionTarget(path, qualified_name)
             state = SnapshotState(revision)
         except ValueError as error:
-            return {**_invalid_query(operation, repository_root, str(error)), "query": query}
+            return ResponseContext(operation, query).reject("invalid_query", str(error))
         return _run_snapshot(operation, repository_root, state.snapshot_function, target, query)
 
     @read_only_tool(_typed_tool("python.design_snapshots"))
@@ -1153,7 +976,7 @@ def create_server() -> FastMCP:
             selection = SnapshotSelection(tuple(targets))
             state = SnapshotState(revision)
         except ValueError as error:
-            return {**_invalid_query(operation, repository_root, str(error)), "query": query}
+            return ResponseContext(operation, query).reject("invalid_query", str(error))
         return _run_snapshot(operation, repository_root, state.snapshot_functions, selection, query)
 
     @read_only_tool(_typed_tool("python.compare_design_snapshots"))
@@ -1163,28 +986,22 @@ def create_server() -> FastMCP:
         try:
             data = compare_design_snapshots(before, after)
         except SnapshotComparisonError as error:
-            return {
-                "schema_version": "1",
-                "status": "rejected",
-                "operation": operation,
-                "query": {},
-                "error": error.to_dict(),
-            }
-        return EvidenceEnvelope(operation, {}, data).to_dict()
+            return ResponseContext(operation, {}).reject(**error.to_dict())
+        return ResponseContext(operation, {}).success(data)
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:
         """Profile one function by its repository-relative path and qualified name."""
         operation = _typed_tool("python.function_profile").operation
-        query = {**_query(repository_root), "path": path, "qualified_name": qualified_name}
+        query = {"repository_root": repository_root, "path": path, "qualified_name": qualified_name}
         try:
             target = FunctionTarget(path, qualified_name)
         except ValueError as error:
-            return {**_invalid_query(operation, repository_root, str(error)), "query": query}
-        result = _run_operation(
-            operation, RepositoryCommand.prepare(repository_root, profile_python_function, target)
+            return ResponseContext(operation, query).reject("invalid_query", str(error))
+        return _execute_operation(
+            RepositoryCommand.prepare(repository_root, profile_python_function, target),
+            ResponseContext(operation, query),
         )
-        return {**result, "query": query}
 
     @read_only_tool(_typed_tool("python.function_profiles"))
     def python_function_profiles(
@@ -1194,13 +1011,13 @@ def create_server() -> FastMCP:
         """Profile exact functions by repository-relative path and qualified name."""
         operation = _typed_tool("python.function_profiles").operation
         query = {
-            **_query(repository_root),
+            "repository_root": repository_root,
             "targets": [asdict(target) for target in targets],
         }
-        result = _run_operation(
-            operation, RepositoryCommand.prepare(repository_root, profile_python_functions, targets)
+        return _execute_operation(
+            RepositoryCommand.prepare(repository_root, profile_python_functions, targets),
+            ResponseContext(operation, query),
         )
-        return {**result, "query": query}
 
     @read_only_tool(_typed_tool("python.class_profile"))
     def python_class_profile(
@@ -1212,45 +1029,38 @@ def create_server() -> FastMCP:
         """Profile a class by path and qualified name, showing up to limit direct methods."""
         operation = _typed_tool("python.class_profile").operation
         query = {
-            **_query(repository_root, limit=limit),
+            "repository_root": repository_root,
+            "limit": limit,
             "path": path,
             "qualified_name": qualified_name,
         }
         try:
             target = FunctionTarget(path, qualified_name)
         except ValueError as error:
-            return {**_invalid_query(operation, repository_root, str(error)), "query": query}
-        result = _run_operation(
-            operation,
+            return ResponseContext(operation, query).reject("invalid_query", str(error))
+        return _execute_operation(
             RepositoryCommand.prepare(
                 repository_root, profile_python_class, ClassProfileQuery(target, limit)
             ),
+            ResponseContext(operation, query),
         )
-        return {**result, "query": query}
 
     @read_only_tool(_typed_tool("python.structural_complexity"))
     def python_structural_complexity(repository_root: str, measure: str) -> dict:
         """Count operands, operations, or structural paths in tracked Python functions."""
         operation = _typed_tool("python.structural_complexity").operation
-        query = {**_query(repository_root), "measure": measure}
+        query = {"repository_root": repository_root, "measure": measure}
         if supports_structural_measure(measure):
-            result = _run_operation(
-                operation,
+            return _execute_operation(
                 RepositoryCommand.prepare(
                     repository_root, analyze_python_structural_complexity, measure
                 ),
+                ResponseContext(operation, query),
             )
-            return {**result, "query": query}
-        return {
-            "schema_version": "1",
-            "status": "rejected",
-            "operation": operation,
-            "query": query,
-            "error": {
-                "code": "unsupported_measure",
-                "message": f"Structural complexity measure '{measure}' is not admitted yet.",
-            },
-        }
+        return ResponseContext(operation, query).reject(
+            "unsupported_measure",
+            f"Structural complexity measure '{measure}' is not admitted yet.",
+        )
 
     @read_only_tool(_typed_tool("python.literals"))
     def python_literals(repository_root: str) -> dict:
