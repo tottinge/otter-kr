@@ -105,22 +105,26 @@ measurement changes; missing targets do not establish that complexity was remove
 ### Captured-report comparison
 
 `python_compare_design_snapshots(before, after)` compares two captured `python.design_snapshots`
-batch reports containing exactly one matching target. Both reports must have complete coverage,
-a found function, no profile warnings, all three structural counts, and measurement contract `1`.
-Repository identity, path, and qualified name must match. Each query root must exactly equal its
+batch reports containing the same set of 1–16 distinct targets. Both reports must have complete
+coverage, a found function with no profile warnings for every target, all three structural counts,
+and measurement contract `1`. Repository identity and exact path/qualified-name pairs must match.
+The two requests may list targets in different orders; comparison rows follow the `before` request.
+Within each report, rows must follow its own request order. Each query root must exactly equal its
 captured absolute source root; reports captured through root aliases remain unadmitted.
 Working-tree and committed sources can be compared in either direction.
 
-The result preserves each side's source identity and function location, reports individual
+For each target, the result preserves each side's source identity and function location, reports individual
 `operands`, `operations`, and `paths` counts, and gives signed `after - before` deltas.
 Zero deltas describe those observations only. There is no aggregate complexity, virtue score,
 or judgment about whether the resulting design is better.
 
-Incomplete, malformed, and multi-target reports return `not_implemented`; supported report shapes
+Incomplete, malformed, duplicate, empty, and oversized scopes return `not_implemented`; supported shapes
 with mismatched scope or measurement contracts return `incompatible_scope` or
 `incompatible_contract`. Conflicting observations for the same content identity return
 `inconsistent_evidence`. Unavailable measurements never become zero counts or no-change claims.
-Missing or incorrectly typed arguments follow normal MCP schema validation.
+Targets from one file must share one source identity within a report, and committed reports must
+refer to one resolved commit. One unusable target rejects the whole comparison without partial
+deltas. Missing or incorrectly typed arguments follow normal MCP schema validation.
 
 Comparison works offline on supplied observations: it does not reopen repositories, recalculate
 profiles, or certify report authenticity. Both success and rejection envelopes have an empty

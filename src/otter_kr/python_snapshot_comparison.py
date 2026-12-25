@@ -1,4 +1,4 @@
-"""Offline structural comparisons for one complete captured function target."""
+"""Offline structural comparisons for a complete bounded scope of captured function targets."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from otter_kr.python_design_snapshot import MAX_SNAPSHOT_TARGETS, SnapshotSelection
 from otter_kr.python_function_profile import FUNCTION_PROFILE_CONTRACT_VERSION, FunctionTarget
 
 
@@ -100,6 +101,15 @@ class _CapturedTarget(_ReportObject):
     source: Annotated[_WorkingSource | _CommitSource, Field(discriminator="kind")]
     profile: _FoundProfile
 
+    @model_validator(mode="after")
+    def require_exact_capture(self) -> Self:
+        if (
+            self.source.path != self.target.path
+            or self.profile.function.as_target() != self.target.as_target()
+        ):
+            raise ValueError("Captured source and function must match the target.")
+        return self
+
     def evidence(self) -> dict[str, object]:
         return {
             "source": self.source.model_dump(mode="json"),
@@ -108,26 +118,26 @@ class _CapturedTarget(_ReportObject):
         }
 
 
-class _CompleteCoverage(_ReportObject):
-    requested_targets: int = Field(ge=1, le=1)
-    captured_targets: int = Field(ge=1, le=1)
-    profiled_targets: int = Field(ge=1, le=1)
+class _Coverage(_ReportObject):
+    requested_targets: int = Field(ge=1, le=MAX_SNAPSHOT_TARGETS)
+    captured_targets: int = Field(ge=1, le=MAX_SNAPSHOT_TARGETS)
+    profiled_targets: int = Field(ge=1, le=MAX_SNAPSHOT_TARGETS)
 
 
 class _BatchData(_ReportObject):
     language: Literal["python"]
     measurement_contract_version: str = Field(min_length=1)
-    coverage: _CompleteCoverage
-    snapshots: list[_CapturedTarget] = Field(min_length=1, max_length=1)
+    coverage: _Coverage
+    snapshots: list[_CapturedTarget] = Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
 
 
 class _BatchQuery(_ReportObject):
     repository_root: str
-    targets: list[_Target] = Field(min_length=1, max_length=1)
+    targets: list[_Target] = Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
     revision: str | None = None
 
 
-class _SingleTargetReport(_ReportObject):
+class _CompleteReport(_ReportObject):
     schema_version: Literal["1"]
     status: Literal["ok"]
     operation: Literal["python.design_snapshots"]
@@ -135,24 +145,33 @@ class _SingleTargetReport(_ReportObject):
     data: _BatchData
 
     @property
-    def captured(self) -> _CapturedTarget:
-        return self.data.snapshots[0]
+    def by_target(self) -> dict[FunctionTarget, _CapturedTarget]:
+        return {row.target.as_target(): row for row in self.data.snapshots}
 
     @model_validator(mode="after")
     def require_consistent_scope(self) -> Self:
-        target = self.query.targets[0]
-        row = self.captured
-        if (
-            row.target != target
-            or row.source.path != target.path
-            or row.profile.function.as_target() != target.as_target()
-            or self.query.repository_root != row.source.repository_root
+        targets = self.query.targets
+        SnapshotSelection(tuple(target.as_target() for target in targets))
+        if [row.target for row in self.data.snapshots] != targets or any(
+            count != len(targets) for count in self.data.coverage.model_dump().values()
         ):
-            raise ValueError("Captured source, function, and requested scope must agree.")
-        if isinstance(row.source, _CommitSource) != (self.query.revision is not None):
-            raise ValueError("Source kind must agree with the requested state.")
+            raise ValueError("Coverage and captured rows must match the requested scope.")
         if self.query.revision is not None and not self.query.revision.strip():
             raise ValueError("A supplied revision must be non-empty.")
+        sources: dict[str, _SourceIdentity] = {}
+        for row in self.data.snapshots:
+            source = row.source
+            if source.repository_root != self.query.repository_root or isinstance(
+                source, _CommitSource
+            ) != (self.query.revision is not None):
+                raise ValueError("Source identity must agree with the requested state.")
+            if sources.setdefault(source.path, source) != source:
+                raise ValueError("Targets in one file must share one captured source.")
+        commits = {
+            source.commit_sha for source in sources.values() if isinstance(source, _CommitSource)
+        }
+        if len(commits) > 1:
+            raise ValueError("A historical scope must come from one resolved commit.")
         return self
 
 
@@ -171,13 +190,13 @@ class SnapshotComparisonError(ValueError):
         return error
 
 
-def _read_report(report: dict, side: str) -> _SingleTargetReport:
+def _read_report(report: dict, side: str) -> _CompleteReport:
     try:
-        return _SingleTargetReport.model_validate(report)
+        return _CompleteReport.model_validate(report)
     except ValidationError as error:
         raise SnapshotComparisonError(
             "not_implemented",
-            "Only complete version-1 single-target batch reports "
+            "Only complete version-1 bounded batch reports "
             "with matching query/source roots are admitted.",
             side=side,
         ) from error
@@ -193,14 +212,28 @@ def compare_design_snapshots(before: dict, after: dict) -> dict[str, object]:
         raise SnapshotComparisonError(
             "incompatible_contract", "Both reports must use the supported measurement contract."
         )
-    first, second = left.captured, right.captured
+    old_scope, new_scope = left.by_target, right.by_target
     if (
-        first.target != second.target
-        or first.source.repository_root != second.source.repository_root
+        old_scope.keys() != new_scope.keys()
+        or left.query.repository_root != right.query.repository_root
     ):
         raise SnapshotComparisonError(
-            "incompatible_scope", "Repository identity and exact function target must match."
+            "incompatible_scope", "Repository identity and exact function target set must match."
         )
+    return {
+        "language": "python",
+        "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
+        "scope": {
+            "repository_root": left.query.repository_root,
+            "targets": [target.model_dump(mode="json") for target in left.query.targets],
+        },
+        "comparisons": [
+            _compare_target(first, new_scope[target]) for target, first in old_scope.items()
+        ],
+    }
+
+
+def _compare_target(first: _CapturedTarget, second: _CapturedTarget) -> dict[str, object]:
     old = first.profile.structural_complexity.values()
     new = second.profile.structural_complexity.values()
     if first.source.content_sha256 == second.source.content_sha256 and (
@@ -212,17 +245,9 @@ def compare_design_snapshots(before: dict, after: dict) -> dict[str, object]:
             "inconsistent_evidence",
             "Identical source bytes have conflicting reported observations.",
         )
-    target = first.target.model_dump(mode="json")
     return {
-        "language": "python",
-        "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
-        "scope": {"repository_root": first.source.repository_root, "targets": [target]},
-        "comparisons": [
-            {
-                "target": target,
-                "before": first.evidence(),
-                "after": second.evidence(),
-                "delta": {name: new[name] - value for name, value in old.items()},
-            }
-        ],
+        "target": first.target.model_dump(mode="json"),
+        "before": first.evidence(),
+        "after": second.evidence(),
+        "delta": {name: new[name] - value for name, value in old.items()},
     }

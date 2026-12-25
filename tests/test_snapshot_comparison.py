@@ -212,15 +212,16 @@ def test_incomplete_or_inconsistent_reports_are_not_admitted(captured_report, pa
     assert failure.value.side == "after"
 
 
-def test_multiple_targets_remain_unadmitted(captured_report):
+def test_captured_rows_must_match_the_requested_targets(captured_report):
     after = deepcopy(captured_report)
     after["query"]["targets"].append({"path": "other.py", "qualified_name": "other"})
     after["data"]["snapshots"].append(deepcopy(after["data"]["snapshots"][0]))
     after["data"]["coverage"] = dict.fromkeys(
         ["requested_targets", "captured_targets", "profiled_targets"], 2
     )
-    with pytest.raises(SnapshotComparisonError, match="single-target"):
+    with pytest.raises(SnapshotComparisonError) as failure:
         compare_design_snapshots(captured_report, after)
+    assert failure.value.code == "not_implemented"
 
 
 @pytest.mark.parametrize("field", ["root", "target"])
@@ -288,3 +289,213 @@ def test_incompatible_reports_return_rejection_without_payloads(captured_report)
     assert result["query"] == {}
     assert "data" not in result
     assert "content_sha256" not in str(result)
+
+
+def test_complete_target_sets_match_by_identity_and_preserve_baseline_order(tmp_path: Path):
+    write_python(tmp_path, "owner.py", "def owner(): return 1\n\ndef stable(): pass\n")
+    write_python(tmp_path, "other.py", "def other(value): return value + 1\n")
+    git_repository(tmp_path, "owner.py", "other.py")
+    git_commit(tmp_path, "Capture affected scope")
+    targets = [
+        {"path": "owner.py", "qualified_name": "owner"},
+        {"path": "other.py", "qualified_name": "other"},
+        {"path": "owner.py", "qualified_name": "stable"},
+    ]
+    query = {"repository_root": str(tmp_path), "targets": targets}
+
+    async def compare():
+        async with Client(create_server()) as client:
+            before = (
+                await client.call_tool(
+                    "python_design_snapshots",
+                    {
+                        **query,
+                        "revision": "HEAD",
+                    },
+                )
+            ).data
+            write_python(
+                tmp_path,
+                "owner.py",
+                "def owner(flag):\n    if flag: return 1\n    return 0\n\ndef stable(): pass\n",
+            )
+            write_python(tmp_path, "other.py", "def other(): return 1\n")
+            after = (
+                await client.call_tool(
+                    "python_design_snapshots",
+                    {
+                        **query,
+                        "targets": list(reversed(targets)),
+                    },
+                )
+            ).data
+            report = (
+                await client.call_tool(
+                    "python_compare_design_snapshots",
+                    {
+                        "before": before,
+                        "after": after,
+                    },
+                )
+            ).data
+            return before, after, report
+
+    before, after, report = asyncio.run(compare())
+
+    assert report["status"] == "ok", report
+    data = report["data"]
+    assert data["scope"] == query
+    assert [row["target"] for row in data["comparisons"]] == targets
+    assert [row["delta"] for row in data["comparisons"]] == [
+        {"operands": 2, "operations": 0, "paths": 1},
+        {"operands": -1, "operations": -1, "paths": 0},
+        {"operands": 0, "operations": 0, "paths": 0},
+    ]
+    assert set(data) == {"language", "measurement_contract_version", "scope", "comparisons"}
+    for comparison, old, new in zip(
+        data["comparisons"],
+        before["data"]["snapshots"],
+        reversed(after["data"]["snapshots"]),
+        strict=True,
+    ):
+        for side, captured in (("before", old), ("after", new)):
+            assert comparison[side]["source"] == captured["source"]
+            assert comparison[side]["function"] == captured["profile"]["function"]
+
+
+def captured_file_scope(single_report, paths):
+    """Supplied reports of identical owner() bytes captured at distinct file paths."""
+    report = deepcopy(single_report)
+    rows = []
+    for path in paths:
+        row = deepcopy(single_report["data"]["snapshots"][0])
+        row["target"]["path"] = path
+        row["source"]["path"] = path
+        row["profile"]["function"]["path"] = path
+        rows.append(row)
+    report["query"]["targets"] = [deepcopy(row["target"]) for row in rows]
+    report["data"]["snapshots"] = rows
+    report["data"]["coverage"] = dict.fromkeys(
+        ["requested_targets", "captured_targets", "profiled_targets"], len(rows)
+    )
+    return report
+
+
+@pytest.fixture
+def complete_scope(captured_report):
+    return captured_file_scope(captured_report, ["first.py", "second.py"])
+
+
+def test_sixteen_targets_with_repeated_names_keep_distinct_file_identity(
+    captured_report, monkeypatch
+):
+    report = captured_file_scope(captured_report, [f"owner_{n}.py" for n in range(16)])
+    original = deepcopy(report)
+
+    def deny_io(*args, **kwargs):
+        raise AssertionError("Captured scope comparison must remain offline")
+
+    monkeypatch.setattr(Path, "read_bytes", deny_io)
+    monkeypatch.setattr(Path, "resolve", deny_io)
+    result = compare_design_snapshots(report, report)
+
+    assert [row["target"] for row in result["comparisons"]] == report["query"]["targets"]
+    assert [row["delta"] for row in result["comparisons"]] == [
+        {"operands": 0, "operations": 0, "paths": 0}
+    ] * 16
+    assert report == original
+
+
+@pytest.mark.parametrize("size", [0, 17])
+def test_empty_and_oversized_scope_reports_are_not_admitted(captured_report, size):
+    report = captured_file_scope(captured_report, [f"owner_{n}.py" for n in range(size)])
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(report, report)
+    assert failure.value.code == "not_implemented"
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        (("data", "coverage", "requested_targets"), 1),
+        (("data", "coverage", "captured_targets"), 1),
+        (("data", "coverage", "profiled_targets"), 1),
+        (("data", "snapshots", 1, "source", "repository_root"), "/different/root"),
+        (("data", "snapshots", 1, "source", "kind"), "working_tree"),
+        (("data", "snapshots", 1, "source", "commit_sha"), "f" * 40),
+    ],
+)
+def test_batch_coverage_and_provenance_must_describe_one_scope(complete_scope, path, value):
+    after = deepcopy(complete_scope)
+    set_report_field(after, path, value)
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(complete_scope, after)
+    assert failure.value.code == "not_implemented"
+    assert failure.value.side == "after"
+
+
+@pytest.mark.parametrize("corruption", ["missing_row", "duplicate_target", "row_order"])
+def test_scope_rows_are_complete_distinct_and_in_request_order(complete_scope, corruption):
+    after = deepcopy(complete_scope)
+    if corruption == "missing_row":
+        after["data"]["snapshots"].pop()
+    elif corruption == "duplicate_target":
+        after["query"]["targets"][1] = deepcopy(after["query"]["targets"][0])
+        after["data"]["snapshots"][1] = deepcopy(after["data"]["snapshots"][0])
+    else:
+        after["data"]["snapshots"].reverse()
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(complete_scope, after)
+    assert failure.value.code == "not_implemented"
+
+
+@pytest.mark.parametrize("size", [1, 3])
+def test_different_complete_target_sets_are_incompatible(complete_scope, captured_report, size):
+    after = captured_file_scope(captured_report, ["first.py", "second.py", "third.py"][:size])
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(complete_scope, after)
+    assert failure.value.code == "incompatible_scope"
+
+
+def test_targets_in_one_file_must_share_one_source_identity(complete_scope):
+    targets = complete_scope["query"]["targets"]
+    rows = complete_scope["data"]["snapshots"]
+    targets[1] = {"path": "first.py", "qualified_name": "another"}
+    rows[1]["target"] = deepcopy(targets[1])
+    rows[1]["profile"]["function"].update(targets[1])
+    rows[1]["source"]["path"] = "first.py"
+    rows[1]["source"]["content_sha256"] = "f" * 64
+    with pytest.raises(SnapshotComparisonError) as failure:
+        compare_design_snapshots(complete_scope, complete_scope)
+    assert failure.value.code == "not_implemented"
+
+
+@pytest.mark.parametrize(
+    ("observation", "expected_code"),
+    [
+        ({"diagnostic": "unsupported syntax"}, "not_implemented"),
+        ({"count": 2}, "inconsistent_evidence"),
+    ],
+)
+def test_one_unusable_target_rejects_the_whole_comparison(
+    complete_scope, observation, expected_code
+):
+    after = deepcopy(complete_scope)
+    after["data"]["snapshots"][1]["profile"]["structural_complexity"]["operations"] = observation
+
+    async def invoke():
+        async with Client(create_server()) as client:
+            return (
+                await client.call_tool(
+                    "python_compare_design_snapshots",
+                    {
+                        "before": complete_scope,
+                        "after": after,
+                    },
+                )
+            ).data
+
+    result = asyncio.run(invoke())
+    assert result["status"] == "rejected"
+    assert result["error"]["code"] == expected_code
+    assert "data" not in result

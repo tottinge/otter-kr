@@ -3,8 +3,9 @@
 Status: Slices 0–2 are implemented through the typed `python_design_snapshot` entry point.
 Slice 3 adds `python_design_snapshots` for explicit working-tree batches; Slice 4 admits the same
 scope at one resolved commit. Comparison Slice 0 establishes the captured-report entry point;
-Comparison Slice 1 admits complete matching single-target batch reports. Existing profile and review-packet contracts and the
-compatibility router's operation set are unchanged.
+Comparison Slice 1 admits complete matching single-target batch reports, and Comparison Slice 2
+extends admission to complete matching scopes of 1–16 targets. Existing profile and review-packet
+contracts and the compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -132,7 +133,7 @@ are supplied by the separate typed snapshot entry point.
 ## Comparison admission boundary
 
 - **Admits:** captured-report pairs one shape or measurement field set at a time; the first
-  complete single-target batch shape is admitted by Comparison Slice 1.
+  complete bounded scope shape is admitted through Comparison Slices 1–2.
 - **Default reject:** a version-1 rejection with `not_implemented`, distinct from a comparison
   result or a no-change verdict. Missing or incorrectly typed arguments follow MCP schema validation.
 - **End-to-end path:** typed `python_compare_design_snapshots(before, after)` -> object input schema
@@ -157,7 +158,7 @@ are supplied by the separate typed snapshot entry point.
 - **Still rejected:** every actual comparison, incompatible or malformed report contents, partial
   evidence, automatic scope discovery, inferred identity, aggregate complexity, and quality scores.
 
-## Comparison Slice 1 — One complete matching target (implemented)
+## Comparison Slice 1 — One complete matching target (completed; widened by Slice 2)
 
 - **Admits:** version-1 `python.design_snapshots` reports with exactly one target each, complete
   coverage, a found function, no profile warnings, and all three structural counts. Query roots
@@ -179,6 +180,29 @@ are supplied by the separate typed snapshot entry point.
   transport rejection envelopes, and unchanged existing capabilities.
 - **Still unadmitted:** partial/multiple-target reports, root aliases differing from captured roots,
   inferred rename identity, aggregation, design preference, and virtue scoring.
+
+## Comparison Slice 2 — A complete matching target set (implemented)
+
+- **Admits:** matching sets of 1–16 distinct exact targets, retaining Slice 1's requirements for
+  complete coverage, supported measurements, matching repository identity, and query/source roots.
+  Each report's rows must match its own request order. The two requests may order targets differently.
+- **Someone invokes:** a reviewer captures an affected scope at a baseline commit and again after
+  a verified step, then compares the supplied reports offline.
+- **Observable result:** one comparison row per target in baseline request order. Identity uses
+  both path and qualified name, so equal names in different files remain distinct. Each row keeps
+  provenance, locations, counts, and signed deltas; no cross-function totals or design verdict.
+- **User/stakeholder value:** consumers can examine related functions across the affected scope
+  after each step, including unchanged observations, without matching rows by array position.
+- **Guardrails:** no missing or duplicate rows, invented zero counts, or partial results. Coverage
+  must equal the full requested scope; functions in one file must share one capture identity, and
+  historical scope must come from one commit. Incomplete/malformed scopes return `not_implemented`;
+  supported reports with different target sets return `incompatible_scope`.
+- **Acceptance checks:** actual captures across multiple files with reordered requests, mixed
+  positive/negative/zero deltas, full source provenance, distinct same-name functions, empty/16/17
+  target boundaries, duplicate/missing/reordered rows, inconsistent coverage/source/commit identity,
+  subset/superset mismatches, offline operation, and whole-result rejection for one unusable target.
+- **Still unadmitted:** partial evidence, inferred target renames, differing query/source roots,
+  whole-system aggregation, preference judgments, and virtue scores.
 
 ## Later candidates — select after the early demonstrations
 

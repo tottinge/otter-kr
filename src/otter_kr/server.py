@@ -380,7 +380,7 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python.compare_design_snapshots",
         "python_compare_design_snapshots",
         "Compare captured design-state reports",
-        "Compare structural counts for one complete, matching target in captured batch reports.",
+        "Compare structural counts for a complete, matching scope in captured batch reports.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -1222,7 +1222,7 @@ def create_server() -> FastMCP:
 
     @read_only_tool(_typed_tool("python.compare_design_snapshots"))
     def python_compare_design_snapshots(before: dict, after: dict) -> dict:
-        """Compare one complete target from matching captured Python scopes."""
+        """Compare complete matching target sets from captured Python scopes."""
         operation = _typed_tool("python.compare_design_snapshots").operation
         try:
             data = compare_design_snapshots(before, after)
