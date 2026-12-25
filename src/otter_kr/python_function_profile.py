@@ -131,6 +131,34 @@ def _body_nodes(
         yield from _body_nodes(child, node)
 
 
+def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, object]:
+    """Gather the function's evidence streams through the shared lexical body walker."""
+    guards: list[ast.expr] = []
+    comparisons: list[ast.expr] = []
+    accesses: list[tuple[int, int, str, list[str]]] = []
+    comprehensions: list[ast.expr] = []
+    for statement in node.body:
+        for candidate, parent in _body_nodes(statement, node):
+            if isinstance(candidate, ast.If):
+                guards.append(candidate.test)
+            elif isinstance(candidate, ast.Compare):
+                comparisons.append(candidate)
+            elif isinstance(candidate, ast.Attribute):
+                operations = _attribute_operations(candidate, parent)
+                if operations:
+                    accesses.append(
+                        (candidate.lineno, candidate.col_offset, candidate.attr, operations)
+                    )
+            elif isinstance(candidate, COMPREHENSION_NODES):
+                comprehensions.append(candidate)
+    return {
+        "if_guards": _bounded_decision_sites(guards),
+        "comparisons": _bounded_decision_sites(comparisons, include_operators=True),
+        "attribute_accesses": _bounded_attribute_sites(accesses),
+        "comprehensions": _bounded_comprehension_sites(comprehensions),
+    }
+
+
 def _bounded_decision_sites(
     expressions: list[ast.expr], *, include_operators: bool = False
 ) -> dict[str, object]:
@@ -163,16 +191,9 @@ def _attribute_operations(access: ast.Attribute, parent: ast.AST) -> list[str]:
     return []
 
 
-def _attribute_accesses(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, object]:
-    accesses = []
-    for statement in node.body:
-        for candidate, parent in _body_nodes(statement, node):
-            if isinstance(candidate, ast.Attribute):
-                operations = _attribute_operations(candidate, parent)
-                if operations:
-                    accesses.append(
-                        (candidate.lineno, candidate.col_offset, candidate.attr, operations)
-                    )
+def _bounded_attribute_sites(
+    accesses: list[tuple[int, int, str, list[str]]],
+) -> dict[str, object]:
     accesses.sort()
     return {
         "site_count": len(accesses),
@@ -184,21 +205,6 @@ def _attribute_accesses(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[st
     }
 
 
-def _decision_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, object]:
-    guards: list[ast.expr] = []
-    comparisons: list[ast.expr] = []
-    for statement in node.body:
-        for candidate, _ in _body_nodes(statement, node):
-            if isinstance(candidate, ast.If):
-                guards.append(candidate.test)
-            elif isinstance(candidate, ast.Compare):
-                comparisons.append(candidate)
-    return {
-        "if_guards": _bounded_decision_sites(guards),
-        "comparisons": _bounded_decision_sites(comparisons, include_operators=True),
-    }
-
-
 def _contains_result_condition(node: ast.AST) -> bool:
     if isinstance(node, COMPREHENSION_NODES | ast.Lambda):
         return False
@@ -207,16 +213,8 @@ def _contains_result_condition(node: ast.AST) -> bool:
     )
 
 
-def _comprehension_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, object]:
-    expressions = sorted(
-        (
-            candidate
-            for statement in node.body
-            for candidate, _ in _body_nodes(statement, node)
-            if isinstance(candidate, COMPREHENSION_NODES)
-        ),
-        key=lambda expression: (expression.lineno, expression.col_offset),
-    )
+def _bounded_comprehension_sites(expressions: list[ast.expr]) -> dict[str, object]:
+    expressions.sort(key=lambda expression: (expression.lineno, expression.col_offset))
     sites = []
     for expression in expressions[:_COMPREHENSION_SITE_LIMIT]:
         result = (
@@ -235,7 +233,7 @@ def _comprehension_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dic
                 "conditional_result": any(_contains_result_condition(part) for part in result),
                 "nested_comprehension": any(
                     isinstance(candidate, COMPREHENSION_NODES) and candidate is not expression
-                    for candidate, _ in _body_nodes(expression, node)
+                    for candidate, _ in _body_nodes(expression, expression)
                 ),
             }
         )
@@ -284,9 +282,7 @@ def _profile_matches(
             "total_count": density.total_count,
             "primitive_ratio": density.primitive_ratio,
         },
-        **_decision_evidence(node),
-        "attribute_accesses": _attribute_accesses(node),
-        "comprehensions": _comprehension_evidence(node),
+        **_function_evidence(node),
         "structural_complexity": {
             "operands": _structural_measure(lambda: count_operands(node)),
             "operations": _structural_measure(lambda: count_operations(node)),
