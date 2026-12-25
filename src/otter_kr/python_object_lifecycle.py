@@ -10,6 +10,7 @@ from otter_kr.git_cli_history import GitCliHistory
 from otter_kr.git_files import GitCliFileSource, TrackedFileSource
 from otter_kr.git_history_snapshot import collect_git_history_snapshot
 from otter_kr.git_ports import CommitFileChangeSource
+from otter_kr.python_guard_context import GuardContext, GuardedScopeVisitor
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,20 +30,6 @@ class FieldOperation:
             **asdict(self),
             "guards": [guard.to_dict() for guard in self.guards],
         }
-
-
-@dataclass(frozen=True, slots=True)
-class GuardContext:
-    path: str
-    kind: str
-    line: int
-    column: int
-    expression: str
-    branch: str
-    depth: int
-
-    def to_dict(self) -> dict[str, object]:
-        return asdict(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +134,7 @@ class ObjectLifecycleReport:
         }
 
 
-class _LifecycleCollector(ast.NodeVisitor):
+class _LifecycleCollector(GuardedScopeVisitor):
     _MUTATORS = {
         "append",
         "clear",
@@ -162,19 +149,11 @@ class _LifecycleCollector(ast.NodeVisitor):
 
     def __init__(self, carrier: str, path: str, source: str) -> None:
         self.carrier = carrier
-        self.path = path
-        self.source = source
-        self.scopes: list[str] = []
-        self.guards: list[GuardContext] = []
+        super().__init__(path, source)
         self.constructions: list[ConstructionSite] = []
         self.operations: list[FieldOperation] = []
         self.aliases: list[AliasLink] = []
         self.boundaries: list[BoundaryLink] = []
-
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self.scopes.append(node.name)
-        self.generic_visit(node)
-        self.scopes.pop()
 
     def visit_Assign(self, node: ast.Assign) -> None:
         if any(
@@ -237,9 +216,7 @@ class _LifecycleCollector(ast.NodeVisitor):
                     self.carrier,
                 )
             )
-        self.scopes.append(node.name)
-        self.generic_visit(node)
-        self.scopes.pop()
+        super().visit_FunctionDef(node)
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
@@ -256,36 +233,6 @@ class _LifecycleCollector(ast.NodeVisitor):
                 )
             )
         self.generic_visit(node)
-
-    def visit_If(self, node: ast.If) -> None:
-        self.visit(node.test)
-        self._visit_guarded(node.test, node.body, "body", "if")
-        self._visit_guarded(node.test, node.orelse, "else", "if")
-
-    def visit_While(self, node: ast.While) -> None:
-        self.visit(node.test)
-        self._visit_guarded(node.test, node.body, "body", "while")
-        self._visit_statements(node.orelse)
-
-    def _visit_guarded(
-        self, test: ast.AST, statements: list[ast.stmt], branch: str, kind: str
-    ) -> None:
-        guard = GuardContext(
-            self.path,
-            kind,
-            test.lineno,
-            test.col_offset,
-            ast.get_source_segment(self.source, test) or "",
-            branch,
-            len(self.guards) + 1,
-        )
-        self.guards.append(guard)
-        self._visit_statements(statements)
-        self.guards.pop()
-
-    def _visit_statements(self, statements: list[ast.stmt]) -> None:
-        for statement in statements:
-            self.visit(statement)
 
     def _construction(self, node: ast.Assign | ast.AnnAssign, kind: str) -> None:
         value = node.value

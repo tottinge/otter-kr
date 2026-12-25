@@ -44,6 +44,37 @@ def test_occurrences_report_enclosing_conditional_evidence(tmp_path: Path) -> No
     assert any(item.role == "read" and item.guards == () for item in report.occurrences)
 
 
+def test_nested_conditional_guards_count_enclosing_levels_and_restore_context(
+    tmp_path: Path,
+) -> None:
+    write_python(
+        tmp_path,
+        "sample.py",
+        "if outer:\n"
+        "    if inner:\n"
+        "        value = 1\n"
+        "    else:\n"
+        "        value = 2\n"
+        "else:\n"
+        "    value = 3\n"
+        "value = 4\n",
+    )
+    git_repository(tmp_path, "sample.py")
+
+    report = find_variable_occurrences(tmp_path, "value")
+
+    assert [
+        [(guard.expression, guard.branch, guard.depth) for guard in item.guards]
+        for item in report.occurrences
+        if item.role == "write"
+    ] == [
+        [("outer", "body", 1), ("inner", "body", 2)],
+        [("outer", "body", 1), ("inner", "else", 2)],
+        [("outer", "else", 1)],
+        [],
+    ]
+
+
 def test_two_name_cluster_reports_shared_context_and_named_locations(tmp_path: Path) -> None:
     write_python(
         tmp_path,

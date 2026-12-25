@@ -9,21 +9,8 @@ from pathlib import Path
 from otter_kr.git_cli_history import GitCliHistory
 from otter_kr.git_files import GitCliFileSource
 from otter_kr.git_history_snapshot import collect_git_history_snapshot
+from otter_kr.python_guard_context import GuardContext, GuardedScopeVisitor
 from otter_kr.python_tests import find_tests_for_symbol
-
-
-@dataclass(frozen=True, slots=True)
-class GuardContext:
-    path: str
-    kind: str
-    line: int
-    column: int
-    expression: str
-    branch: str
-    depth: int
-
-    def to_dict(self) -> dict[str, object]:
-        return asdict(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,13 +116,10 @@ class VariableClusterReport:
         }
 
 
-class _OccurrenceCollector(ast.NodeVisitor):
+class _OccurrenceCollector(GuardedScopeVisitor):
     def __init__(self, path: str, name: str, source: str) -> None:
-        self.path = path
+        super().__init__(path, source)
         self.name = name
-        self.source = source
-        self.scopes: list[str] = []
-        self.guards: list[GuardContext] = []
         self.occurrences: list[VariableOccurrence] = []
         self.construction_sites: list[ConstructionSite] = []
         self.aliases: list[AliasEvidence] = []
@@ -199,55 +183,6 @@ class _OccurrenceCollector(ast.NodeVisitor):
     def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
         self._record_assignment(node.target, node.value, "named_assignment")
         self.generic_visit(node)
-
-    def _guard(self, node: ast.AST, branch: str, kind: str) -> GuardContext:
-        expression = ast.get_source_segment(self.source, node) or ""
-        return GuardContext(
-            self.path,
-            kind,
-            node.lineno,
-            node.col_offset,
-            expression,
-            branch,
-            len(self.guards) or 1,
-        )
-
-    def _visit_guarded(
-        self, test: ast.AST, body: list[ast.stmt], orelse: list[ast.stmt], kind: str
-    ) -> None:
-        self.visit(test)
-        guard = self._guard(test, "body", kind)
-        self.guards.append(guard)
-        for statement in body:
-            self.visit(statement)
-        self.guards[-1] = guard = self._guard(test, "else", kind)
-        for statement in orelse:
-            self.visit(statement)
-        self.guards.pop()
-
-    def visit_If(self, node: ast.If) -> None:
-        self._visit_guarded(node.test, node.body, node.orelse, "if")
-
-    def visit_While(self, node: ast.While) -> None:
-        self.visit(node.test)
-        self.guards.append(self._guard(node.test, "body", "while"))
-        for statement in node.body:
-            self.visit(statement)
-        self.guards.pop()
-        for statement in node.orelse:
-            self.visit(statement)
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self.scopes.append(node.name)
-        self.generic_visit(node)
-        self.scopes.pop()
-
-    visit_AsyncFunctionDef = visit_FunctionDef
-
-    def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self.scopes.append(node.name)
-        self.generic_visit(node)
-        self.scopes.pop()
 
     def visit_Name(self, node: ast.Name) -> None:
         if node.id == self.name:
