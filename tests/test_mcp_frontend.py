@@ -3249,6 +3249,42 @@ def test_review_packet_revision_walks_from_explicit_tip(tmp_path: Path) -> None:
     assert report["data"]["history"]["files"][0]["recent_commits"] == [first]
 
 
+@pytest.mark.parametrize(
+    ("bounds", "field"),
+    [
+        ({}, "since_unix_time"),
+        ({"limit": 2}, "since_unix_time"),
+        ({"since_unix_time": 1}, "limit"),
+        ({"since_unix_time": 0, "limit": 2}, "since_unix_time"),
+        ({"since_unix_time": 1, "limit": 0}, "limit"),
+        ({"since_unix_time": -1, "limit": -2}, "since_unix_time"),
+    ],
+)
+def test_review_packet_files_rejects_invalid_bounds_before_repository_access(bounds, field):
+    report = asyncio.run(
+        call_research(
+            create_server(),
+            {
+                "repository_root": "/missing-repository",
+                "operation": "git.review_packet.files",
+                "paths": ["service.py"],
+                **bounds,
+            },
+        )
+    )
+
+    assert report == {
+        "schema_version": "1",
+        "status": "rejected",
+        "operation": "git.review_packet.files",
+        "query": {"repository_root": "/missing-repository", **bounds},
+        "error": {
+            "code": "invalid_query",
+            "message": f"A positive {field} is required for git.review_packet.files.",
+        },
+    }
+
+
 def test_review_packet_files_scopes_to_multiple_paths(tmp_path: Path) -> None:
     write_python(tmp_path, "service.py", "def collect():\n    return 1\n")
     write_python(tmp_path, "other.py", "def ignore():\n    return 2\n")

@@ -31,6 +31,8 @@ from otter_kr.operation_registry import (
     BoundedTermOperationSpec,
     CarrierGuardsOperationSpec,
     CompactDuplicateOperationSpec,
+    HistoryBounds,
+    InvalidOperationQuery,
     LifecycleOperationSpec,
     LineOriginsOperationSpec,
     OperationContext,
@@ -803,41 +805,6 @@ def _repository_access_failed(
     }
 
 
-def _validate_history_bounds(
-    operation: str,
-    repository_root: str,
-    since_unix_time: int | None,
-    limit: int | None,
-    *,
-    term: str | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
-) -> dict | None:
-    if since_unix_time is None or since_unix_time <= 0:
-        return _invalid_query(
-            operation,
-            repository_root,
-            f"A positive since_unix_time is required for {operation}.",
-            term=term,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            left_path=left_path,
-            right_path=right_path,
-        )
-    if limit is None or limit <= 0:
-        return _invalid_query(
-            operation,
-            repository_root,
-            f"A positive limit is required for {operation}.",
-            term=term,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            left_path=left_path,
-            right_path=right_path,
-        )
-    return None
-
-
 def _run_operation(
     operation: str,
     command: RepositoryCommand,
@@ -909,14 +876,18 @@ def _run_bounded(
     limit: int | None,
     term: str | None = None,
 ) -> dict:
-    rejection = _validate_history_bounds(
-        operation, command.repository_root, since_unix_time, limit, term=term
-    )
-    if rejection is not None:
-        return rejection
-    return _run_operation(
-        operation, command, term=term, since_unix_time=since_unix_time, limit=limit
-    )
+    try:
+        bounds = HistoryBounds(since_unix_time, limit, operation=operation)
+    except InvalidOperationQuery as error:
+        return _invalid_query(
+            operation,
+            command.repository_root,
+            str(error),
+            term=term,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        )
+    return _run_operation(operation, command, term=term, **bounds.arguments())
 
 
 def _run_snapshot(

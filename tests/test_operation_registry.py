@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairOperationSpec,
@@ -9,6 +11,7 @@ from otter_kr.operation_registry import (
     BoundedTermOperationSpec,
     CarrierGuardsOperationSpec,
     CarrierGuardsQuery,
+    InvalidOperationQuery,
     LifecycleOperationSpec,
     LifecycleQuery,
     LineOriginsOperationSpec,
@@ -84,7 +87,8 @@ def test_research_request_develops_the_transport_argument_boundary() -> None:
 def test_bounded_pair_query_develops_its_validation_boundary() -> None:
     query = BoundedPairQuery.create("src/a.py", "src/b.py", 1, 2)
 
-    assert query == BoundedPairQuery("src/a.py", "src/b.py", 1, 2)
+    assert (query.left_path, query.right_path) == ("src/a.py", "src/b.py")
+    assert query.bounds.arguments() == {"since_unix_time": 1, "limit": 2}
 
 
 def test_bounded_path_query_develops_its_validation_boundary() -> None:
@@ -97,7 +101,8 @@ def test_bounded_path_query_develops_its_validation_boundary() -> None:
         path_message="path",
     )
 
-    assert query == BoundedPathQuery("src/a.py", 1, 2)
+    assert query.path == "src/a.py"
+    assert query.bounds.arguments() == {"since_unix_time": 1, "limit": 2}
 
 
 def test_bounded_operation_spec_owns_its_execution_shape() -> None:
@@ -415,3 +420,43 @@ def test_registry_admits_bounded_topic_operations() -> None:
         OPERATION_REGISTRY.find("python.variable_cluster"), VariableClusterOperationSpec
     )
     assert isinstance(OPERATION_REGISTRY.find("git.cochange.pair"), BoundedPairOperationSpec)
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "since", "limit", "message"),
+    [
+        (None, None, 0, 0, "left_path and right_path are required for git.cochange.pair."),
+        ("a.py", "a.py", 0, 0, "left_path and right_path must be different files."),
+        ("/a.py", "b.py", 0, 0, "file paths must be repository-relative."),
+        ("a.py", "b.py", 0, 0, "A positive since_unix_time is required for git.cochange.pair."),
+        ("a.py", "b.py", 1, 0, "A positive limit is required for git.cochange.pair."),
+    ],
+)
+def test_pair_query_preserves_path_then_bounds_admission(left, right, since, limit, message):
+    with pytest.raises(InvalidOperationQuery) as rejected:
+        BoundedPairQuery.create(left, right, since, limit)
+
+    assert str(rejected.value) == message
+
+
+@pytest.mark.parametrize(
+    ("path", "since", "limit", "message"),
+    [
+        (None, 0, 0, "missing path"),
+        ("/a.py", 0, 0, "invalid path"),
+        ("a.py", 0, 0, "A positive since_unix_time is required for git.example."),
+        ("a.py", 1, 0, "A positive limit is required for git.example."),
+    ],
+)
+def test_path_query_preserves_path_then_bounds_admission(path, since, limit, message):
+    with pytest.raises(InvalidOperationQuery) as rejected:
+        BoundedPathQuery.create(
+            path,
+            since,
+            limit,
+            operation="git.example",
+            term_message="missing path",
+            path_message="invalid path",
+        )
+
+    assert str(rejected.value) == message

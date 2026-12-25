@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from pathlib import Path
 from types import MappingProxyType
 
@@ -12,6 +12,24 @@ from otter_kr.repository_command import RepositoryCommand, reject_repository_err
 
 class InvalidOperationQuery(ValueError):
     """A query failed the admitted operation's shape or bounds contract."""
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryBounds:
+    """Admitted positive history bounds; operation supplies construction error context."""
+
+    since_unix_time: int
+    limit: int
+    operation: InitVar[str]
+
+    def __post_init__(self, operation: str) -> None:
+        if self.since_unix_time is None or self.since_unix_time <= 0:
+            raise InvalidOperationQuery(f"A positive since_unix_time is required for {operation}.")
+        if self.limit is None or self.limit <= 0:
+            raise InvalidOperationQuery(f"A positive limit is required for {operation}.")
+
+    def arguments(self) -> dict[str, int]:
+        return {"since_unix_time": self.since_unix_time, "limit": self.limit}
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,8 +98,7 @@ class OperationContext:
 class BoundedPairQuery:
     left_path: str
     right_path: str
-    since_unix_time: int
-    limit: int
+    bounds: HistoryBounds
 
     @classmethod
     def create(
@@ -105,20 +122,17 @@ class BoundedPairQuery:
             for value in (left_path, right_path)
         ):
             raise InvalidOperationQuery("file paths must be repository-relative.")
-        if since_unix_time is None or since_unix_time <= 0:
-            raise InvalidOperationQuery(
-                "A positive since_unix_time is required for git.cochange.pair."
-            )
-        if limit is None or limit <= 0:
-            raise InvalidOperationQuery("A positive limit is required for git.cochange.pair.")
-        return cls(left_path, right_path, since_unix_time, limit)
+        return cls(
+            left_path,
+            right_path,
+            HistoryBounds(since_unix_time, limit, operation="git.cochange.pair"),
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class BoundedPathQuery:
     path: str
-    since_unix_time: int
-    limit: int
+    bounds: HistoryBounds
 
     @classmethod
     def create(
@@ -140,11 +154,7 @@ class BoundedPathQuery:
             or any(part == ".." for part in path.split("/"))
         ):
             raise InvalidOperationQuery(path_message)
-        if since_unix_time is None or since_unix_time <= 0:
-            raise InvalidOperationQuery(f"A positive since_unix_time is required for {operation}.")
-        if limit is None or limit <= 0:
-            raise InvalidOperationQuery(f"A positive limit is required for {operation}.")
-        return cls(path, since_unix_time, limit)
+        return cls(path, HistoryBounds(since_unix_time, limit, operation=operation))
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,7 +373,7 @@ class ReviewPacketFilesOperationSpec:
                 request.repository_root,
                 "paths must be repository-relative without '..'.",
             )
-        return context.run(
+        return context.bounded(
             request.operation,
             RepositoryCommand.prepare(
                 request.repository_root,
@@ -407,18 +417,17 @@ class BoundedPathOperationSpec:
                 since_unix_time=request.since_unix_time,
                 limit=request.limit,
             )
+        arguments = query.bounds.arguments()
         return context.run(
             request.operation,
             RepositoryCommand.prepare(
                 request.repository_root,
                 self.analyzer,
                 query.path,
-                since_unix_time=query.since_unix_time,
-                limit=query.limit,
+                **arguments,
             ),
             term=query.path,
-            since_unix_time=query.since_unix_time,
-            limit=query.limit,
+            **arguments,
         )
 
 
@@ -449,6 +458,7 @@ class BoundedPairOperationSpec:
                 left_path=request.left_path,
                 right_path=request.right_path,
             )
+        arguments = query.bounds.arguments()
         return context.run(
             request.operation,
             RepositoryCommand.prepare(
@@ -456,11 +466,9 @@ class BoundedPairOperationSpec:
                 self.analyzer,
                 left_path=query.left_path,
                 right_path=query.right_path,
-                since_unix_time=query.since_unix_time,
-                limit=query.limit,
+                **arguments,
             ),
-            since_unix_time=query.since_unix_time,
-            limit=query.limit,
+            **arguments,
             left_path=query.left_path,
             right_path=query.right_path,
         )

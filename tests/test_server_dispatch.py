@@ -186,3 +186,45 @@ def test_known_query_errors_take_precedence_over_command_value_error_policy(erro
     )
 
     assert result["error"] == {"code": "invalid_query", "message": str(error)}
+
+
+@pytest.mark.parametrize(
+    ("since_unix_time", "limit", "field"),
+    [
+        (None, None, "since_unix_time"),
+        (None, 2, "since_unix_time"),
+        (1, None, "limit"),
+        (0, 0, "since_unix_time"),
+        (-1, 2, "since_unix_time"),
+        (1, -2, "limit"),
+    ],
+)
+def test_bounded_admission_preserves_error_precedence_and_request_echo(
+    since_unix_time, limit, field
+):
+    def analyzer(repository):
+        raise AssertionError("Invalid bounds must be rejected before execution")
+
+    result = _run_bounded(
+        "git.example",
+        RepositoryCommand.prepare("/repo", analyzer),
+        term="focus.py",
+        since_unix_time=since_unix_time,
+        limit=limit,
+    )
+
+    assert result == {
+        "schema_version": "1",
+        "status": "rejected",
+        "operation": "git.example",
+        "query": {
+            "repository_root": "/repo",
+            "term": "focus.py",
+            **({"since_unix_time": since_unix_time} if since_unix_time is not None else {}),
+            **({"limit": limit} if limit is not None else {}),
+        },
+        "error": {
+            "code": "invalid_query",
+            "message": f"A positive {field} is required for git.example.",
+        },
+    }
