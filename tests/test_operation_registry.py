@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairOperationSpec,
@@ -99,26 +101,28 @@ def test_bounded_path_query_develops_its_validation_boundary() -> None:
 
 
 def test_bounded_operation_spec_owns_its_execution_shape() -> None:
-    calls: list[tuple[object, ...]] = []
-    analyzer = object()
+    calls = []
 
-    def runner(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
+    def analyzer(repository, *, since_unix_time, limit):
+        return repository, since_unix_time, limit
+
+    def runner(operation, command, **metadata):
+        calls.append((operation, command.execute(), metadata))
         return "ran"
 
     request = ResearchRequest.create("/repo", "git.history", since_unix_time=1, limit=2)
     result = BoundedOperationSpec(analyzer).execute(request, execution_context(runner))
 
     assert result == "ran"
-    assert calls == [("git.history", "/repo", analyzer, {"since_unix_time": 1, "limit": 2})]
+    assert calls == [("git.history", (Path("/repo"), 1, 2), {"since_unix_time": 1, "limit": 2})]
 
 
 def test_bounded_term_operation_spec_binds_term_after_admission() -> None:
     def analyzer(repository, term, *, since_unix_time, limit):
         return repository, term, since_unix_time, limit
 
-    def runner(operation, repository_root, analyze, *, query_object, **_):
-        return analyze(repository_root, query_object)
+    def runner(operation, command, **metadata):
+        return command.execute()
 
     def reject(operation, repository_root, message):
         return message
@@ -129,9 +133,10 @@ def test_bounded_term_operation_spec_binds_term_after_admission() -> None:
         "/repo", "git.topic_walk", term="HEAD", since_unix_time=1, limit=2
     )
 
-    assert spec.execute(request, context) == ("/repo", "HEAD", 1, 2)
-    assert spec.execute(ResearchRequest.create("/repo", "git.topic_walk"), context) == (
-        "commit required"
+    assert spec.execute(request, context) == (Path("/repo"), "HEAD", 1, 2)
+    assert (
+        spec.execute(ResearchRequest.create("/repo", "git.topic_walk"), context)
+        == "commit required"
     )
 
 
@@ -139,23 +144,23 @@ def test_bounded_path_operation_spec_binds_normalized_path() -> None:
     def analyzer(repository, path, *, since_unix_time, limit):
         return repository, path, since_unix_time, limit
 
-    def runner(operation, repository_root, analyze, *, query_object, **_):
-        return analyze(repository_root, query_object)
+    def runner(operation, command, **metadata):
+        return command.execute()
 
     request = ResearchRequest.create(
         "/repo", "git.cochange.file", term="src/a.py", since_unix_time=1, limit=2
     )
     spec = BoundedPathOperationSpec(analyzer, "path required", "path invalid")
 
-    assert spec.execute(request, execution_context(runner)) == ("/repo", "src/a.py", 1, 2)
+    assert spec.execute(request, execution_context(runner)) == (Path("/repo"), "src/a.py", 1, 2)
 
 
 def test_bounded_pair_operation_spec_binds_paths_to_analyzer() -> None:
     def analyzer(repository, *, left_path, right_path, since_unix_time, limit):
         return repository, left_path, right_path, since_unix_time, limit
 
-    def run(operation, repository_root, analyze, *, since_unix_time, limit, **_):
-        return analyze(repository_root, since_unix_time=since_unix_time, limit=limit)
+    def run(operation, command, **metadata):
+        return command.execute()
 
     request = ResearchRequest.create(
         "/repo",
@@ -167,153 +172,135 @@ def test_bounded_pair_operation_spec_binds_paths_to_analyzer() -> None:
     )
     result = BoundedPairOperationSpec(analyzer).execute(request, execution_context(run))
 
-    assert result == ("/repo", "src/a.py", "src/b.py", 1, 2)
+    assert result == (Path("/repo"), "src/a.py", "src/b.py", 1, 2)
 
 
 def test_line_origins_operation_spec_owns_query_admission() -> None:
-    calls: list[tuple[object, ...]] = []
-    analyzer = object()
+    calls = []
 
-    def runner(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
+    def analyzer(repository, query):
+        return repository, query
+
+    def runner(operation, command, **metadata):
+        calls.append((operation, command.execute(), metadata))
         return "ran"
-
-    def reject(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
-        return "rejected"
 
     request = ResearchRequest.create(
         "/repo", "git.line_origins", term="HEAD", path="src/a.py", lines=[3, 5]
     )
-    result = LineOriginsOperationSpec(analyzer).execute(
-        request, execution_context(runner, reject=reject)
-    )
+    result = LineOriginsOperationSpec(analyzer).execute(request, execution_context(runner))
 
     assert result == "ran"
-    assert calls[0][0:3] == ("git.line_origins", "/repo", analyzer)
-    assert calls[0][3]["term"] == "HEAD"
-    assert calls[0][3]["query_object"] == LineOriginsQuery("HEAD", "src/a.py", (3, 5))
+    assert calls == [
+        (
+            "git.line_origins",
+            (Path("/repo"), LineOriginsQuery("HEAD", "src/a.py", (3, 5))),
+            {"term": "HEAD"},
+        )
+    ]
 
 
 def test_lifecycle_operation_spec_owns_optional_bounds() -> None:
-    calls: list[tuple[object, ...]] = []
+    calls = []
 
     def analyzer(repository, carrier, *, since_unix_time=None, limit=None):
         return repository, carrier, since_unix_time, limit
 
-    def runner(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
+    def runner(operation, command, **metadata):
+        calls.append((operation, command.execute(), metadata))
         return "ran"
 
-    def bounded_runner(operation, repository_root, analyze, *, query_object, **_):
-        return analyze(repository_root, query_object)
-
-    def reject(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
-        return "rejected"
+    def bounded_runner(operation, command, **metadata):
+        return command.execute()
 
     result = LifecycleOperationSpec(analyzer).execute(
         ResearchRequest.create("/repo", "python.object_lifecycle", term="state"),
-        execution_context(runner, bounded=bounded_runner, reject=reject),
+        execution_context(runner, bounded=bounded_runner),
     )
-
     assert result == "ran"
-    assert calls == [("python.object_lifecycle", "/repo", analyzer, {"term": "state"})]
+    assert calls == [
+        ("python.object_lifecycle", (Path("/repo"), "state", None, None), {"term": "state"})
+    ]
 
     bounded = LifecycleOperationSpec(analyzer).execute(
         ResearchRequest.create(
             "/repo", "python.object_lifecycle", term="state", since_unix_time=1, limit=2
         ),
-        execution_context(runner, bounded=bounded_runner, reject=reject),
+        execution_context(runner, bounded=bounded_runner),
     )
-
-    assert bounded == ("/repo", "state", 1, 2)
+    assert bounded == (Path("/repo"), "state", 1, 2)
 
 
 def test_carrier_guards_operation_spec_owns_path_scope() -> None:
-    calls: list[tuple[object, ...]] = []
+    calls = []
 
-    def analyzer(repository: object, carrier: str, *, paths: tuple[str, ...] | None) -> str:
+    def analyzer(repository, carrier, *, paths):
         calls.append((repository, carrier, paths))
         return "evidence"
 
-    def runner(*args: object, **kwargs: object) -> str:
-        result = args[2]("/repo", kwargs["term"])
-        calls.append((*args[:2], result))
+    def runner(operation, command, **metadata):
+        result = command.execute()
+        calls.append((operation, command.repository_root, result))
         return "ran"
-
-    def reject(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
-        return "rejected"
 
     result = CarrierGuardsOperationSpec(analyzer).execute(
         ResearchRequest.create(
             "/repo", "python.carrier_guards", term="state", path="src/service.py"
         ),
-        execution_context(runner, reject=reject),
+        execution_context(runner),
     )
-
     assert result == "ran"
     assert calls == [
-        ("/repo", "state", ("src/service.py",)),
+        (Path("/repo"), "state", ("src/service.py",)),
         ("python.carrier_guards", "/repo", "evidence"),
     ]
 
 
 def test_variable_cluster_operation_spec_owns_both_query_forms() -> None:
-    calls: list[tuple[object, ...]] = []
-    occurrence_analyzer = object()
+    calls = []
+
+    def occurrence_analyzer(repository, term):
+        return "ran"
 
     def cluster_analyzer(repository, names, *, since_unix_time=None, limit=None):
         return repository, names, since_unix_time, limit
 
-    def runner(operation, repository_root, analyzer, **kwargs):
-        calls.append((operation, repository_root, analyzer, kwargs))
-        if analyzer is occurrence_analyzer:
-            return "ran"
-        return analyzer(
-            repository_root, since_unix_time=kwargs["since_unix_time"], limit=kwargs["limit"]
-        )
+    def runner(operation, command, **metadata):
+        calls.append((operation, command.repository_root, metadata))
+        return command.execute()
 
-    def reject(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
-        return "rejected"
-
-    def unimplemented(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
+    def unimplemented(*args, **kwargs):
         return "unimplemented"
 
     spec = VariableClusterOperationSpec(cluster_analyzer, occurrence_analyzer)
+    context = execution_context(runner, unimplemented=unimplemented)
     cluster = spec.execute(
         ResearchRequest.create(
             "/repo", "python.variable_cluster", terms=["count", "limit"], limit=2
         ),
-        execution_context(runner, reject=reject, unimplemented=unimplemented),
+        context,
     )
-    assert cluster == ("/repo", ("count", "limit"), None, 2)
+    assert cluster == (Path("/repo"), ("count", "limit"), None, 2)
 
     occurrence = spec.execute(
-        ResearchRequest.create("/repo", "python.variable_cluster", term="count"),
-        execution_context(runner, reject=reject, unimplemented=unimplemented),
+        ResearchRequest.create("/repo", "python.variable_cluster", term="count"), context
     )
     assert occurrence == "ran"
-    assert calls[-1] == ("python.variable_cluster", "/repo", occurrence_analyzer, {"term": "count"})
-
+    assert calls[-1] == ("python.variable_cluster", "/repo", {"term": "count"})
     assert (
-        spec.execute(
-            ResearchRequest.create("/repo", "python.variable_cluster"),
-            execution_context(runner, reject=reject, unimplemented=unimplemented),
-        )
+        spec.execute(ResearchRequest.create("/repo", "python.variable_cluster"), context)
         == "unimplemented"
     )
 
 
 def test_operation_spec_owns_term_and_envelope_policy() -> None:
-    analyzer = object()
-    calls: list[tuple[object, ...]] = []
+    calls = []
 
-    def runner(*args: object, **kwargs: object) -> str:
-        calls.append((*args, kwargs))
+    def analyzer(repository, term):
+        return repository, term
+
+    def runner(command, **metadata):
+        calls.append((command.execute(), metadata))
         return "ran"
 
     result = OperationSpec(analyzer, requires_term=True, term_message="term required").execute(
@@ -328,17 +315,8 @@ def test_operation_spec_owns_term_and_envelope_policy() -> None:
         ),
         execution_context(runner),
     )
-
     assert result == "ran"
-    assert calls == [
-        (
-            analyzer,
-            {
-                "term": "count",
-                "catches_value_error": True,
-            },
-        )
-    ]
+    assert calls == [((Path("/repo"), "count"), {"term": "count"})]
 
 
 def test_operation_spec_rejects_missing_term_using_its_envelope_policy() -> None:

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from types import MappingProxyType
+
+from otter_kr.repository_command import RepositoryCommand, reject_repository_error
 
 
 class InvalidOperationQuery(ValueError):
@@ -235,12 +236,12 @@ class OperationSpec:
     analyzer: object
     requires_term: bool = False
     term_message: str | None = None
-    catches_value_error: bool = True
+    value_error_policy: Callable[[ValueError], ValueError] = reject_repository_error
     echo_unused_query_fields: bool = True
-    requires_git_repository: bool = False
+    repository_factory: Callable[[Path], object] = Path
 
     def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        """Run a simple operation using its term and envelope policy."""
+        """Admit a simple operation, then prepare its complete execution contract."""
         if self.requires_term and request.term is None:
             query = {}
             if self.echo_unused_query_fields:
@@ -257,15 +258,18 @@ class OperationSpec:
                 self.term_message or "A term is required.",
                 **query,
             )
-        arguments = {
-            "term": request.term if self.requires_term else None,
-            "catches_value_error": self.catches_value_error,
-        }
-        if self.requires_git_repository:
-            arguments["requires_git_repository"] = True
+        args = (request.term,) if self.requires_term else ()
+        command = RepositoryCommand.prepare(
+            request.repository_root,
+            self.analyzer,
+            *args,
+            repository_factory=self.repository_factory,
+            value_error_policy=self.value_error_policy,
+        )
+        metadata = {"term": request.term if self.requires_term else None}
         if self.echo_unused_query_fields:
-            return context.query_run(self.analyzer, **arguments)
-        return context.run(request.operation, request.repository_root, self.analyzer, **arguments)
+            return context.query_run(command, **metadata)
+        return context.run(request.operation, command, **metadata)
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,8 +286,7 @@ class CompactDuplicateOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            self.analyzer,
+            RepositoryCommand.prepare(request.repository_root, self.analyzer),
             query_detail=request.detail,
         )
 
@@ -303,12 +306,16 @@ class BoundedTermOperationSpec:
             return context.reject(request.operation, request.repository_root, self.term_message)
         return context.bounded(
             request.operation,
-            request.repository_root,
-            partial(self.analyzer, since_unix_time=request.since_unix_time, limit=request.limit),
+            RepositoryCommand.prepare(
+                request.repository_root,
+                self.analyzer,
+                request.term,
+                since_unix_time=request.since_unix_time,
+                limit=request.limit,
+            ),
             term=request.term,
             since_unix_time=request.since_unix_time,
             limit=request.limit,
-            query_object=request.term,
         )
 
 
@@ -320,8 +327,12 @@ class BoundedOperationSpec:
         """Run this bounded operation through the shared envelope boundary."""
         return context.bounded(
             request.operation,
-            request.repository_root,
-            self.analyzer,
+            RepositoryCommand.prepare(
+                request.repository_root,
+                self.analyzer,
+                since_unix_time=request.since_unix_time,
+                limit=request.limit,
+            ),
             since_unix_time=request.since_unix_time,
             limit=request.limit,
         )
@@ -354,9 +365,12 @@ class ReviewPacketFilesOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            lambda repository, *, since_unix_time, limit: self.analyzer(
-                repository, paths=paths, since_unix_time=since_unix_time, limit=limit
+            RepositoryCommand.prepare(
+                request.repository_root,
+                self.analyzer,
+                paths=paths,
+                since_unix_time=request.since_unix_time,
+                limit=request.limit,
             ),
             since_unix_time=request.since_unix_time,
             limit=request.limit,
@@ -395,12 +409,16 @@ class BoundedPathOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            partial(self.analyzer, since_unix_time=query.since_unix_time, limit=query.limit),
+            RepositoryCommand.prepare(
+                request.repository_root,
+                self.analyzer,
+                query.path,
+                since_unix_time=query.since_unix_time,
+                limit=query.limit,
+            ),
             term=query.path,
             since_unix_time=query.since_unix_time,
             limit=query.limit,
-            query_object=query.path,
         )
 
 
@@ -433,8 +451,14 @@ class BoundedPairOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            partial(self.analyzer, left_path=query.left_path, right_path=query.right_path),
+            RepositoryCommand.prepare(
+                request.repository_root,
+                self.analyzer,
+                left_path=query.left_path,
+                right_path=query.right_path,
+                since_unix_time=query.since_unix_time,
+                limit=query.limit,
+            ),
             since_unix_time=query.since_unix_time,
             limit=query.limit,
             left_path=query.left_path,
@@ -460,10 +484,8 @@ class LineOriginsOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            self.analyzer,
+            RepositoryCommand.prepare(request.repository_root, self.analyzer, query),
             term=query.revision,
-            query_object=query,
         )
 
 
@@ -485,8 +507,9 @@ class VariableClusterOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            self.occurrence_analyzer,
+            RepositoryCommand.prepare(
+                request.repository_root, self.occurrence_analyzer, query.term
+            ),
             term=query.term,
         )
 
@@ -507,8 +530,13 @@ class VariableClusterOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            partial(self.cluster_analyzer, names=query.terms),
+            RepositoryCommand.prepare(
+                request.repository_root,
+                self.cluster_analyzer,
+                names=query.terms,
+                since_unix_time=query.since_unix_time,
+                limit=query.limit,
+            ),
             terms=query.terms,
             since_unix_time=query.since_unix_time,
             limit=query.limit,
@@ -558,15 +586,21 @@ class LifecycleOperationSpec:
         if query.since_unix_time is not None or query.limit is not None:
             return context.bounded(
                 request.operation,
-                request.repository_root,
-                partial(self.analyzer, since_unix_time=query.since_unix_time, limit=query.limit),
+                RepositoryCommand.prepare(
+                    request.repository_root,
+                    self.analyzer,
+                    query.carrier,
+                    since_unix_time=query.since_unix_time,
+                    limit=query.limit,
+                ),
                 term=query.carrier,
                 since_unix_time=query.since_unix_time,
                 limit=query.limit,
-                query_object=query.carrier,
             )
         return context.run(
-            request.operation, request.repository_root, self.analyzer, term=query.carrier
+            request.operation,
+            RepositoryCommand.prepare(request.repository_root, self.analyzer, query.carrier),
+            term=query.carrier,
         )
 
 
@@ -588,8 +622,9 @@ class CarrierGuardsOperationSpec:
             )
         return context.run(
             request.operation,
-            request.repository_root,
-            lambda repository, carrier: self.analyzer(repository, carrier, paths=query.paths),
+            RepositoryCommand.prepare(
+                request.repository_root, self.analyzer, query.carrier, paths=query.paths
+            ),
             term=query.carrier,
         )
 

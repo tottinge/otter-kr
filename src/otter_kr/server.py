@@ -79,6 +79,7 @@ from otter_kr.python_structural_complexity import (
 from otter_kr.python_structural_neighborhood import find_structural_neighborhood
 from otter_kr.python_tests import find_tests_for_symbol
 from otter_kr.python_variable_cluster import find_variable_cluster, find_variable_occurrences
+from otter_kr.repository_command import RepositoryCommand, propagate_value_error
 from otter_kr.representation_inventory import collect_representation_inventory
 from otter_kr.review_packet import collect_review_packet
 from otter_kr.seed_evidence import project_python_neighborhood
@@ -273,8 +274,8 @@ OPERATION_REGISTRY = OperationRegistry(
             find_behavioral_neighborhood,
             requires_term=True,
             term_message="A seed is required for python.neighborhood.behavioral.",
-            requires_git_repository=True,
-            catches_value_error=False,
+            repository_factory=GitRepository,
+            value_error_policy=propagate_value_error,
         ),
         "python.seed_evidence": OperationSpec(
             project_python_neighborhood,
@@ -293,7 +294,9 @@ OPERATION_REGISTRY = OperationRegistry(
             term_message="A term is required for python.tests.",
         ),
         "python.imports": OperationSpec(import_python),
-        "python.complexity": OperationSpec(analyze_python_complexity, catches_value_error=False),
+        "python.complexity": OperationSpec(
+            analyze_python_complexity, value_error_policy=propagate_value_error
+        ),
         "python.literals": OperationSpec(find_repeated_literals),
         "python.groups": OperationSpec(find_repeated_groups),
         "python.primitive_density": OperationSpec(analyze_primitive_density),
@@ -837,8 +840,7 @@ def _validate_history_bounds(
 
 def _run_operation(
     operation: str,
-    repository_root: str,
-    analyzer,
+    command: RepositoryCommand,
     *,
     term: str | None = None,
     terms: tuple[str, ...] | None = None,
@@ -848,10 +850,8 @@ def _run_operation(
     right_path: str | None = None,
     validation_query: dict[str, object] | None = None,
     query_detail: str | None = None,
-    catches_value_error: bool = True,
-    query_object: object | None = None,
-    requires_git_repository: bool = False,
 ) -> dict:
+    repository_root = command.repository_root
     error_query = {
         "term": term,
         "terms": terms,
@@ -863,24 +863,15 @@ def _run_operation(
         **(validation_query or {}),
     }
     try:
-        path = Path(repository_root)
-        repository = GitRepository(path) if requires_git_repository else path
-        if query_object is not None:
-            report = analyzer(repository, query_object)
-        elif term is not None:
-            report = analyzer(repository, term)
-        elif since_unix_time is not None or limit is not None:
-            report = analyzer(repository, since_unix_time=since_unix_time, limit=limit)
-        else:
-            report = analyzer(repository)
+        report = command.execute()
     except (GitHistoryValidationError, InvalidBehavioralSeed) as error:
         return _invalid_query(operation, repository_root, str(error), **error_query)
     except InvalidGitRepository as error:
         return _not_a_repository(operation, repository_root, error, **error_query)
     except ValueError as error:
-        if catches_value_error:
-            return _not_a_repository(operation, repository_root, error, **error_query)
-        raise
+        return _not_a_repository(
+            operation, repository_root, command.value_error_policy(error), **error_query
+        )
     except GitFileSourceError as error:
         return _repository_access_failed(
             operation,
@@ -912,27 +903,19 @@ def _run_operation(
 
 def _run_bounded(
     operation: str,
-    repository_root: str,
-    analyzer,
+    command: RepositoryCommand,
     *,
     since_unix_time: int | None,
     limit: int | None,
     term: str | None = None,
-    query_object: object | None = None,
 ) -> dict:
     rejection = _validate_history_bounds(
-        operation, repository_root, since_unix_time, limit, term=term
+        operation, command.repository_root, since_unix_time, limit, term=term
     )
     if rejection is not None:
         return rejection
     return _run_operation(
-        operation,
-        repository_root,
-        analyzer,
-        term=term,
-        since_unix_time=since_unix_time,
-        limit=limit,
-        query_object=query_object,
+        operation, command, term=term, since_unix_time=since_unix_time, limit=limit
     )
 
 
@@ -940,16 +923,15 @@ def _run_snapshot(
     operation: str,
     repository_root: str,
     analyzer,
-    query_object: object,
+    selector: object,
     query: dict[str, object],
 ) -> dict:
     try:
         result = _run_operation(
             operation,
-            repository_root,
-            analyzer,
-            query_object=query_object,
-            requires_git_repository=True,
+            RepositoryCommand.prepare(
+                repository_root, analyzer, selector, repository_factory=GitRepository
+            ),
         )
     except SnapshotSourceError as error:
         return {
@@ -1060,11 +1042,10 @@ def create_server() -> FastMCP:
             if value is not None
         }
 
-        def run(analyzer, **kwargs):
+        def run(command, **kwargs):
             return _run_operation(
                 request.operation,
-                request.repository_root,
-                analyzer,
+                command,
                 validation_query=validation_query,
                 query_detail=request.detail,
                 **kwargs,
@@ -1230,7 +1211,7 @@ def create_server() -> FastMCP:
         except ValueError as error:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
         result = _run_operation(
-            operation, repository_root, profile_python_function, query_object=target
+            operation, RepositoryCommand.prepare(repository_root, profile_python_function, target)
         )
         return {**result, "query": query}
 
@@ -1246,7 +1227,7 @@ def create_server() -> FastMCP:
             "targets": [asdict(target) for target in targets],
         }
         result = _run_operation(
-            operation, repository_root, profile_python_functions, query_object=targets
+            operation, RepositoryCommand.prepare(repository_root, profile_python_functions, targets)
         )
         return {**result, "query": query}
 
@@ -1270,9 +1251,9 @@ def create_server() -> FastMCP:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
         result = _run_operation(
             operation,
-            repository_root,
-            profile_python_class,
-            query_object=ClassProfileQuery(target, limit),
+            RepositoryCommand.prepare(
+                repository_root, profile_python_class, ClassProfileQuery(target, limit)
+            ),
         )
         return {**result, "query": query}
 
@@ -1284,9 +1265,9 @@ def create_server() -> FastMCP:
         if supports_structural_measure(measure):
             result = _run_operation(
                 operation,
-                repository_root,
-                analyze_python_structural_complexity,
-                query_object=measure,
+                RepositoryCommand.prepare(
+                    repository_root, analyze_python_structural_complexity, measure
+                ),
             )
             return {**result, "query": query}
         return {
