@@ -20,6 +20,7 @@ from otter_kr.operation_registry import (
     OperationRegistry,
     OperationSpec,
     ResearchRequest,
+    ReviewPacketFilesOperationSpec,
     VariableClusterOperationSpec,
     VariableClusterQuery,
     VariableOccurrenceQuery,
@@ -460,3 +461,65 @@ def test_path_query_preserves_path_then_bounds_admission(path, since, limit, mes
         )
 
     assert str(rejected.value) == message
+
+
+@pytest.fixture(params=["single", "pair", "multiple"])
+def admit_file_path(request):
+    def admit(path):
+        if request.param == "single":
+            return BoundedPathQuery.create(
+                path,
+                1,
+                2,
+                operation="git.example",
+                term_message="missing path",
+                path_message="invalid path",
+            ).path
+        if request.param == "pair":
+            return BoundedPairQuery.create(path, "other.py", 1, 2).left_path
+
+        def analyzer(repository, *, paths, since_unix_time, limit):
+            assert (since_unix_time, limit) == (1, 2)
+            return paths[0]
+
+        def execute(operation, command, **metadata):
+            return command.execute()
+
+        def reject(operation, repository_root, message, **metadata):
+            raise InvalidOperationQuery(message)
+
+        query = ResearchRequest.create(
+            "/repo", "git.review_packet.files", paths=[path], since_unix_time=1, limit=2
+        )
+        return ReviewPacketFilesOperationSpec(analyzer).execute(
+            query, execution_context(execute, reject=reject)
+        )
+
+    return admit
+
+
+@pytest.mark.parametrize(
+    ("path", "admitted"),
+    [
+        ("src/a.py", True),
+        ("", False),
+        ("/a.py", False),
+        ("src\\a.py", False),
+        ("../a.py", False),
+        ("src/../a.py", False),
+        ("src/.../a.py", True),
+        ("src/./a.py", True),
+        ("src//a.py", True),
+        (" a.py ", True),
+        ("C:/a.py", True),
+        ("src/a..py", True),
+    ],
+)
+def test_file_path_admission_preserves_lexical_policy_and_original_spelling(
+    admit_file_path, path, admitted
+):
+    if admitted:
+        assert admit_file_path(path) == path
+    else:
+        with pytest.raises(InvalidOperationQuery):
+            admit_file_path(path)

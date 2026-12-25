@@ -32,6 +32,13 @@ class HistoryBounds:
         return {"since_unix_time": self.since_unix_time, "limit": self.limit}
 
 
+def _is_repository_relative_file_path(path: str) -> bool:
+    """Apply request-file lexical admission without changing the supplied spelling."""
+    return (
+        bool(path) and not path.startswith("/") and "\\" not in path and ".." not in path.split("/")
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ResearchRequest:
     """The complete, transport-independent input to one research operation."""
@@ -114,13 +121,7 @@ class BoundedPairQuery:
             )
         if left_path == right_path:
             raise InvalidOperationQuery("left_path and right_path must be different files.")
-        if any(
-            not value
-            or value.startswith("/")
-            or "\\" in value
-            or any(part == ".." for part in value.split("/"))
-            for value in (left_path, right_path)
-        ):
+        if not all(_is_repository_relative_file_path(path) for path in (left_path, right_path)):
             raise InvalidOperationQuery("file paths must be repository-relative.")
         return cls(
             left_path,
@@ -147,12 +148,7 @@ class BoundedPathQuery:
     ) -> BoundedPathQuery:
         if path is None:
             raise InvalidOperationQuery(term_message)
-        if (
-            not path
-            or path.startswith("/")
-            or "\\" in path
-            or any(part == ".." for part in path.split("/"))
-        ):
+        if not _is_repository_relative_file_path(path):
             raise InvalidOperationQuery(path_message)
         return cls(path, HistoryBounds(since_unix_time, limit, operation=operation))
 
@@ -361,13 +357,7 @@ class ReviewPacketFilesOperationSpec:
                 request.repository_root,
                 f"paths must contain 1 to {self.max_paths} repository-relative files.",
             )
-        if any(
-            not path
-            or path.startswith("/")
-            or "\\" in path
-            or any(part == ".." for part in path.split("/"))
-            for path in paths
-        ):
+        if not all(_is_repository_relative_file_path(path) for path in paths):
             return context.reject(
                 request.operation,
                 request.repository_root,
