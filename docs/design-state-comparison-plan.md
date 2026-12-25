@@ -1,9 +1,9 @@
 # Progressive admission plan: design-state evidence
 
 Status: Slices 0–2 are implemented through the typed `python_design_snapshot` entry point.
-Slice 3 adds `python_design_snapshots` for explicit working-tree batches. Historical batches and
-later candidates remain unadmitted; existing profile and review-packet contracts and the
-compatibility router's operation set are unchanged.
+Slice 3 adds `python_design_snapshots` for explicit working-tree batches; Slice 4 admits the same
+scope at one resolved commit. Later candidates remain unadmitted; existing profile and review-packet
+contracts and the compatibility router's operation set are unchanged.
 
 ## Target and responsibility
 
@@ -106,14 +106,30 @@ are supplied by the separate typed snapshot entry point.
 - **Acceptance checks:** admitted bounds and duplicate rejection, mixed and all-failed coverage,
   one capture/parse per file, explicit parse diagnostics, typed discovery, and unchanged single-target
   behavior pass focused and full-suite checks. Cross-file capture makes no atomic-state claim.
-- **Still rejected:** historical batches (`revision` is not in this batch schema), automatic scope
+- **Still rejected at this slice:** historical batches (admitted by Slice 4), automatic scope
   discovery, design comparisons, inferred rename identity, aggregate complexity, and quality scores.
+
+## Slice 4 — The same explicit scope at one commit (implemented)
+
+- **Admits:** the existing 1–16 distinct target batch with optional non-empty `revision`.
+- **Behavior:** resolve one immutable commit for the entire request, then capture and parse each
+  selected regular blob once. Preserve every target's position, source identity or error, and coverage.
+- **Someone invokes:** a client requests the affected owner/caller scope at a baseline revision,
+  then requests that same scope in the working tree after a verified change.
+- **Observable result:** historical rows share the resolved commit and the same measurement contract
+  as current rows. Missing file errors retain the commit; a failed resolution rejects the request.
+- **Independent demonstration:** move the requested branch immediately after resolution. Both
+  selected files still come from the original commit, with one resolution for the batch.
+- **User/stakeholder value:** consumers can compare an explicit design scope against a reproducible
+  baseline without another checkout or repeated revision resolution.
+- **Acceptance checks:** branch movement, edited/deleted current source, all-unavailable scope,
+  per-file capture/parsing, request order, invalid/empty revisions, and unchanged prior admissions
+  pass focused and full-suite verification. No target code is executed or repository state edited.
+- **Still rejected:** automatic scope discovery, stored-report comparison, inferred semantic or
+  rename identity, aggregate complexity, and quality scores.
 
 ## Later candidates — select after the early demonstrations
 
-- Consider a historical batch using the same explicit selection. Resolve the requested revision
-  once for the entire batch, then read only that commit's regular blobs. Preserve unavailable-target
-  provenance and request order without implying semantic identity or automatically matching renames.
 - Compare stored snapshots under compatible measurement contracts and declared scopes. Preserve
   the individual measures and their coverage; do not sum per-function distinct operands or
   structural paths and call the result whole-system complexity. Define any aggregation separately.

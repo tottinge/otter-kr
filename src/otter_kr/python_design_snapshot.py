@@ -1,12 +1,14 @@
 """Source-identified function snapshots from working-tree or committed bytes."""
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 
 from otter_kr.git_files import (
     CommittedFileUnavailable,
     GitCliFileSource,
+    GitCommitSource,
     GitRepository,
     InvalidGitRevision,
 )
@@ -33,8 +35,30 @@ class SnapshotSelection:
             raise ValueError("Snapshot targets must be distinct.")
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotSource:
+    source: PythonSource
+    repository_root: Path
+    provenance: dict[str, str]
+
+    def metadata(self) -> dict[str, object]:
+        return {
+            "repository_root": str(self.repository_root),
+            **self.provenance,
+            **self.source.identity(),
+        }
+
+    def snapshot(self, qualified_name: str) -> dict[str, object]:
+        return {
+            "language": "python",
+            "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
+            "source": self.metadata(),
+            "profile": profile_python_source(self.source, qualified_name),
+        }
+
+
 class SnapshotSourceError(RuntimeError):
-    """Requested source cannot be admitted as a tracked regular file."""
+    """Requested snapshot source cannot be resolved or captured."""
 
     def __init__(self, code: str, message: str, *, source: dict[str, str] | None = None) -> None:
         self.code = code
@@ -51,10 +75,18 @@ class SnapshotSourceError(RuntimeError):
 def snapshot_python_function(
     repository: GitRepository, target: FunctionTarget
 ) -> dict[str, object]:
-    source = _working_tree_source(
-        repository, target.path, GitCliFileSource().python_files(repository.root)
+    source = _working_tree_snapshot(
+        repository, target.path, tracked=GitCliFileSource().python_files(repository.root)
     )
-    return _source_snapshot(repository, source, target.qualified_name, {"kind": "working_tree"})
+    return source.snapshot(target.qualified_name)
+
+
+def _working_tree_snapshot(
+    repository: GitRepository, path: str, *, tracked: Collection[Path]
+) -> SnapshotSource:
+    return SnapshotSource(
+        _working_tree_source(repository, path, tracked), repository.root, {"kind": "working_tree"}
+    )
 
 
 def _working_tree_source(
@@ -77,61 +109,65 @@ def _working_tree_source(
 def snapshot_committed_function(
     repository: GitRepository, target: FunctionTarget, *, revision: str
 ) -> dict[str, object]:
+    commit = _resolve_snapshot_commit(repository, revision)
+    return _committed_snapshot(commit, target.path).snapshot(target.qualified_name)
+
+
+def _resolve_snapshot_commit(repository: GitRepository, revision: str) -> GitCommitSource:
     try:
-        committed = GitCliFileSource().committed_file(repository.root, target.path, revision)
+        return GitCliFileSource().resolve_commit(repository.root, revision)
     except InvalidGitRevision as error:
         raise SnapshotSourceError("invalid_revision", str(error)) from error
+
+
+def _committed_snapshot(commit: GitCommitSource, path: str) -> SnapshotSource:
+    try:
+        committed = commit.file(path)
     except CommittedFileUnavailable as error:
         raise SnapshotSourceError(
             "source_unavailable",
             str(error),
             source={
                 "kind": "commit",
-                "repository_root": str(repository.root),
+                "repository_root": str(commit.repository),
                 "commit_sha": error.commit_sha,
                 "path": error.path,
             },
         ) from error
-    return _source_snapshot(
-        repository,
+    return SnapshotSource(
         PythonSource(committed.path, committed.content),
-        target.qualified_name,
+        commit.repository,
         {"kind": "commit", "commit_sha": committed.commit_sha, "blob_oid": committed.blob_oid},
     )
-
-
-def _source_snapshot(
-    repository: GitRepository,
-    source: PythonSource,
-    qualified_name: str,
-    provenance: dict[str, str],
-) -> dict[str, object]:
-    return {
-        "language": "python",
-        "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
-        "source": _source_metadata(repository, source, provenance),
-        "profile": profile_python_source(source, qualified_name),
-    }
-
-
-def _source_metadata(
-    repository: GitRepository, source: PythonSource, provenance: dict[str, str]
-) -> dict[str, object]:
-    return {"repository_root": str(repository.root), **provenance, **source.identity()}
 
 
 def snapshot_python_functions(
     repository: GitRepository, selection: SnapshotSelection
 ) -> dict[str, object]:
+    tracked = set(GitCliFileSource().python_files(repository.root))
+    return _snapshot_selection(
+        selection, partial(_working_tree_snapshot, repository, tracked=tracked)
+    )
+
+
+def snapshot_committed_functions(
+    repository: GitRepository, selection: SnapshotSelection, *, revision: str
+) -> dict[str, object]:
+    commit = _resolve_snapshot_commit(repository, revision)
+    return _snapshot_selection(selection, partial(_committed_snapshot, commit))
+
+
+def _snapshot_selection(
+    selection: SnapshotSelection, capture: Callable[[str], SnapshotSource]
+) -> dict[str, object]:
     targets = selection.targets
     groups: dict[str, list[FunctionTarget]] = {}
     for target in targets:
         groups.setdefault(target.path, []).append(target)
-    tracked = set(GitCliFileSource().python_files(repository.root))
     by_target = {}
     for path, group in groups.items():
         try:
-            source = _working_tree_source(repository, path, tracked)
+            captured = capture(path)
         except SnapshotSourceError as error:
             for target in group:
                 by_target[target] = {
@@ -140,8 +176,10 @@ def snapshot_python_functions(
                     "error": error.to_dict(),
                 }
         else:
-            identity = _source_metadata(repository, source, {"kind": "working_tree"})
-            profiles = profile_python_source_functions(source, [t.qualified_name for t in group])
+            identity = captured.metadata()
+            profiles = profile_python_source_functions(
+                captured.source, [t.qualified_name for t in group]
+            )
             for target, profile in zip(group, profiles, strict=True):
                 by_target[target] = {
                     "target": asdict(target),

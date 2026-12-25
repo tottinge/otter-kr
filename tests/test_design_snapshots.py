@@ -1,14 +1,16 @@
 import asyncio
+import subprocess
 from pathlib import Path
 
 import pytest
 from fastmcp import Client
 
+from otter_kr.git_files import GitCommitSource
 from otter_kr.python_design_snapshot import SnapshotSelection
 from otter_kr.python_function_profile import FunctionTarget
 from otter_kr.python_source import PythonSource
 from otter_kr.server import create_server
-from tests.support import git_repository, write_python
+from tests.support import git_commit, git_repository, write_python
 
 
 def snapshots(query: dict) -> dict:
@@ -150,7 +152,7 @@ def test_snapshot_selection_rejects_out_of_bounds_scope(count: int) -> None:
         SnapshotSelection(targets)
 
 
-def test_batch_contract_declares_bounds_and_keeps_historical_batches_closed() -> None:
+def test_batch_contract_declares_bounds_and_optional_revision() -> None:
     async def inspect() -> object:
         async with Client(create_server()) as client:
             tools = {tool.name: tool for tool in await client.list_tools()}
@@ -159,7 +161,8 @@ def test_batch_contract_declares_bounds_and_keeps_historical_batches_closed() ->
     tool = asyncio.run(inspect())
 
     assert tool.inputSchema["required"] == ["repository_root", "targets"]
-    assert set(tool.inputSchema["properties"]) == {"repository_root", "targets"}
+    assert set(tool.inputSchema["properties"]) == {"repository_root", "targets", "revision"}
+    assert tool.inputSchema["properties"]["revision"]["default"] is None
     assert tool.inputSchema["properties"]["targets"]["minItems"] == 1
     assert tool.inputSchema["properties"]["targets"]["maxItems"] == 16
     assert tool.annotations.readOnlyHint is True
@@ -240,3 +243,168 @@ def test_parse_failure_is_captured_but_not_counted_as_profiled(tmp_path: Path) -
     assert data["snapshots"][0]["profile"]["match_status"] == "unavailable"
     assert data["snapshots"][0]["profile"]["warnings"][0]["code"] == "invalid_python"
     assert "structural_complexity" not in data["snapshots"][0]["profile"]
+
+
+def test_historical_batch_uses_one_baseline_for_the_explicit_scope(tmp_path: Path) -> None:
+    write_python(tmp_path, "owner.py", "def owner(): return 1\ndef sibling(): return 2\n")
+    write_python(tmp_path, "caller.py", "def caller(): return 3\n")
+    git_repository(tmp_path, "owner.py", "caller.py")
+    baseline = git_commit(tmp_path, "baseline")
+    (tmp_path / "owner.py").unlink()
+    write_python(tmp_path, "caller.py", "def replacement(): pass\n")
+    targets = [
+        {"path": "owner.py", "qualified_name": "owner"},
+        {"path": "absent.py", "qualified_name": "missing"},
+        {"path": "caller.py", "qualified_name": "caller"},
+        {"path": "owner.py", "qualified_name": "sibling"},
+    ]
+    query = {"repository_root": str(tmp_path), "targets": targets, "revision": "HEAD"}
+
+    report = snapshots(query)
+
+    assert report["status"] == "ok", report
+    assert report["query"] == query
+    data = report["data"]
+    assert data["coverage"] == {
+        "requested_targets": 4,
+        "captured_targets": 3,
+        "profiled_targets": 3,
+    }
+    rows = data["snapshots"]
+    assert [row["target"] for row in rows] == targets
+    assert all(row["source"]["commit_sha"] == baseline for row in rows if row["status"] == "ok")
+    assert rows[1]["status"] == "rejected"
+    assert rows[1]["error"]["code"] == "source_unavailable"
+    assert rows[1]["error"]["source"]["commit_sha"] == baseline
+    assert rows[0]["source"] == rows[3]["source"]
+    assert not (tmp_path / "owner.py").exists()
+
+
+def test_historical_batch_resolves_once_even_if_head_moves(tmp_path: Path, monkeypatch) -> None:
+    write_python(tmp_path, "owner.py", "def owner(): return 1\n")
+    write_python(tmp_path, "caller.py", "def caller(): return 2\n")
+    git_repository(tmp_path, "owner.py", "caller.py")
+    baseline = git_commit(tmp_path, "baseline")
+    write_python(tmp_path, "owner.py", "def new_owner(): pass\n")
+    write_python(tmp_path, "caller.py", "def new_caller(): pass\n")
+    original_run = subprocess.run
+    moved = []
+
+    def resolve_then_move(command, **kwargs):
+        result = original_run(command, **kwargs)
+        if "rev-parse" in command and "--verify" in command:
+            moved.append(git_commit(tmp_path, "moved", "owner.py", "caller.py"))
+        return result
+
+    monkeypatch.setattr(subprocess, "run", resolve_then_move)
+
+    report = snapshots(
+        {
+            "repository_root": str(tmp_path),
+            "revision": "HEAD",
+            "targets": [
+                {"path": "owner.py", "qualified_name": "owner"},
+                {"path": "caller.py", "qualified_name": "caller"},
+            ],
+        }
+    )
+
+    assert report["status"] == "ok", report
+    assert len(moved) == 1
+    assert moved[0] != baseline
+    rows = report["data"]["snapshots"]
+    assert all(row["source"]["commit_sha"] == baseline for row in rows)
+    assert all(row["profile"]["match_status"] == "found" for row in rows)
+
+
+@pytest.mark.parametrize("revision", ["missing", "HEAD:owner.py", "--help"])
+def test_invalid_batch_revision_rejects_the_whole_request(tmp_path: Path, revision: str) -> None:
+    write_python(tmp_path, "owner.py", "def owner(): pass\n")
+    git_repository(tmp_path, "owner.py")
+    git_commit(tmp_path, "baseline")
+    query = {
+        "repository_root": str(tmp_path),
+        "revision": revision,
+        "targets": [{"path": "owner.py", "qualified_name": "owner"}],
+    }
+
+    report = snapshots(query)
+
+    assert report["status"] == "rejected"
+    assert report["query"] == query
+    assert report["error"]["code"] == "invalid_revision"
+    assert "data" not in report
+
+
+@pytest.mark.parametrize("revision", ["", "   "])
+def test_empty_batch_revision_is_invalid_query(tmp_path: Path, revision: str) -> None:
+    report = snapshots(
+        {
+            "repository_root": str(tmp_path),
+            "revision": revision,
+            "targets": [{"path": "owner.py", "qualified_name": "owner"}],
+        }
+    )
+
+    assert report["status"] == "rejected"
+    assert report["error"]["code"] == "invalid_query"
+
+
+def test_unavailable_historical_batch_retains_resolved_commit(tmp_path: Path) -> None:
+    write_python(tmp_path, "owner.py", "def owner(): pass\n")
+    git_repository(tmp_path, "owner.py")
+    baseline = git_commit(tmp_path, "baseline")
+    targets = [
+        {"path": "absent.py", "qualified_name": "absent"},
+        {"path": "missing.py", "qualified_name": "missing"},
+    ]
+
+    report = snapshots({"repository_root": str(tmp_path), "targets": targets, "revision": "HEAD"})
+
+    assert report["status"] == "ok", report
+    data = report["data"]
+    assert data["coverage"] == {
+        "requested_targets": 2,
+        "captured_targets": 0,
+        "profiled_targets": 0,
+    }
+    assert [row["target"] for row in data["snapshots"]] == targets
+    for row in data["snapshots"]:
+        assert row["status"] == "rejected"
+        assert row["error"]["source"]["commit_sha"] == baseline
+
+
+def test_historical_batch_reads_and_parses_each_file_once(tmp_path: Path, monkeypatch) -> None:
+    write_python(tmp_path, "owner.py", "def owner(): pass\ndef sibling(): pass\n")
+    git_repository(tmp_path, "owner.py")
+    baseline = git_commit(tmp_path, "baseline")
+    original_file = GitCommitSource.file
+    original_parse = PythonSource.parse
+    files = []
+    parsed = []
+
+    def read_file(commit, path):
+        files.append((commit.commit_sha, path))
+        return original_file(commit, path)
+
+    def parse_source(source, warnings):
+        parsed.append(source.path)
+        return original_parse(source, warnings)
+
+    monkeypatch.setattr(GitCommitSource, "file", read_file)
+    monkeypatch.setattr(PythonSource, "parse", parse_source)
+
+    report = snapshots(
+        {
+            "repository_root": str(tmp_path),
+            "revision": "HEAD",
+            "targets": [
+                {"path": "owner.py", "qualified_name": "owner"},
+                {"path": "owner.py", "qualified_name": "sibling"},
+            ],
+        }
+    )
+
+    assert report["data"]["coverage"]["profiled_targets"] == 2
+    assert files == [(baseline, "owner.py")]
+    assert parsed == ["owner.py"]

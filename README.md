@@ -71,18 +71,22 @@ admitted operations are unchanged. Automatic design comparisons, inferred rename
 and whole-system totals are not admitted. The [design-state comparison plan](docs/design-state-comparison-plan.md)
 records the remaining candidates.
 
-### Bounded working-tree snapshot batches
+### Bounded snapshot batches
 
 `python_design_snapshots` takes an absolute `repository_root` and a `targets` list of 1–16 distinct
-`{path, qualified_name}` selectors. Select affected owners, siblings, and callers explicitly;
-the tool does not discover or widen the scope. The `revision` argument is not admitted for batches
-yet; historical requests can still use the single-target tool.
+`{path, qualified_name}` selectors, plus an optional non-empty `revision`. Select affected owners,
+siblings, and callers explicitly; the tool does not discover or widen the scope. Without a revision,
+it captures working-tree bytes. With a revision, it resolves one commit for the entire batch and
+reads only that commit's regular blobs, even if a branch moves during the request.
 
 The result echoes the requested scope and returns one `snapshots` row per target in request order.
 Each row identifies its target and has either `status = ok` with `source` and `profile`, or
 `status = rejected` with an `error`. Files are captured and parsed once per batch, so sibling
-functions share the same file identity. Capture across different files is not an atomic repository
-snapshot. Queries do not execute target code or edit the repository.
+functions share the same file identity. Working-tree capture across different files is not an
+atomic repository snapshot; historical rows all refer to the same resolved commit. Unavailable
+committed files retain that commit in `error.source`. An invalid revision rejects the whole batch
+with `invalid_revision`, rather than producing rows from another state. Queries do not execute
+target code or edit the repository.
 
 `coverage` reports `requested_targets`, `captured_targets`, and `profiled_targets`. Captured means
 source bytes were available; profiled means one matching definition was found. Profile warnings,
@@ -93,7 +97,10 @@ empty or oversized requests and malformed selectors.
 
 These counts describe evidence coverage, not overall design quality. The consumer evaluates the
 resulting design across the virtues, including affected code outside the diff; do not add per-function
-operand or path counts and present the sum as whole-system complexity.
+operand or path counts and present the sum as whole-system complexity. To compare an affected
+scope, call the batch tool with a baseline `revision`, then repeat the same targets without a
+revision after each verified step. Inspect coverage and source identities before interpreting
+measurement changes; missing targets do not establish that complexity was removed.
 
 ### Python structural complexity
 

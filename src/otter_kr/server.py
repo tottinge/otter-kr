@@ -53,6 +53,7 @@ from otter_kr.python_design_snapshot import (
     SnapshotSelection,
     SnapshotSourceError,
     snapshot_committed_function,
+    snapshot_committed_functions,
     snapshot_python_function,
     snapshot_python_functions,
 )
@@ -372,7 +373,7 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python.design_snapshots",
         "python_design_snapshots",
         "Snapshot selected Python functions",
-        "Snapshot 1–16 exact working-tree functions, retaining per-target source and failures.",
+        "Snapshot 1–16 exact functions from working-tree bytes or one resolved Git commit.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -932,6 +933,30 @@ def _run_bounded(
     )
 
 
+def _run_snapshot(
+    operation: str,
+    repository_root: str,
+    analyzer,
+    query_object: object,
+    query: dict[str, object],
+) -> dict:
+    try:
+        result = _run_operation(
+            operation,
+            repository_root,
+            analyzer,
+            query_object=query_object,
+            requires_git_repository=True,
+        )
+    except SnapshotSourceError as error:
+        return {
+            **_invalid_query(operation, repository_root, str(error)),
+            "query": query,
+            "error": error.to_dict(),
+        }
+    return {**result, "query": query}
+
+
 def create_server() -> FastMCP:
     server = FastMCP(
         name="otter-kr",
@@ -1158,21 +1183,7 @@ def create_server() -> FastMCP:
             if revision is None
             else partial(snapshot_committed_function, revision=revision)
         )
-        try:
-            result = _run_operation(
-                operation,
-                repository_root,
-                analyzer,
-                query_object=target,
-                requires_git_repository=True,
-            )
-        except SnapshotSourceError as error:
-            return {
-                **_invalid_query(operation, repository_root, str(error)),
-                "query": query,
-                "error": error.to_dict(),
-            }
-        return {**result, "query": query}
+        return _run_snapshot(operation, repository_root, analyzer, target, query)
 
     @read_only_tool(_typed_tool("python.design_snapshots"))
     def python_design_snapshots(
@@ -1180,24 +1191,27 @@ def create_server() -> FastMCP:
         targets: Annotated[
             list[FunctionTarget], Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
         ],
+        revision: str | None = None,
     ) -> dict:
-        """Snapshot an explicit bounded working-tree scope in request order."""
+        """Snapshot an explicit scope from the working tree or one resolved commit."""
         operation = _typed_tool("python.design_snapshots").operation
         query = {"repository_root": repository_root, "targets": [asdict(t) for t in targets]}
+        if revision is not None:
+            query["revision"] = revision
         try:
             if not Path(repository_root).is_absolute():
                 raise ValueError("repository_root must be an absolute path.")
             selection = SnapshotSelection(tuple(targets))
+            if revision is not None and not revision.strip():
+                raise ValueError("revision must be non-empty when supplied.")
         except ValueError as error:
             return {**_invalid_query(operation, repository_root, str(error)), "query": query}
-        result = _run_operation(
-            operation,
-            repository_root,
-            snapshot_python_functions,
-            query_object=selection,
-            requires_git_repository=True,
+        analyzer = (
+            snapshot_python_functions
+            if revision is None
+            else partial(snapshot_committed_functions, revision=revision)
         )
-        return {**result, "query": query}
+        return _run_snapshot(operation, repository_root, analyzer, selection, query)
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:

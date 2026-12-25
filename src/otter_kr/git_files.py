@@ -1,5 +1,7 @@
 """Git-backed repository file capabilities."""
 
+from __future__ import annotations
+
 import subprocess
 from dataclasses import dataclass
 from os import fsdecode, fsencode
@@ -85,6 +87,10 @@ class GitCliFileSource:
 
     def committed_file(self, repository: Path, path: str, revision: str) -> CommittedFile:
         """Resolve once, then read one exact regular-file blob without checkout."""
+        return self.resolve_commit(repository, revision).file(path)
+
+    def resolve_commit(self, repository: Path, revision: str) -> GitCommitSource:
+        """Bind a source reader to the commit resolved from the requested revision."""
         try:
             commit_sha = (
                 _git_output(
@@ -105,23 +111,33 @@ class GitCliFileSource:
             if error.returncode is None:
                 raise
             raise InvalidGitRevision("Could not resolve revision to a commit.") from error
+        return GitCommitSource(repository, commit_sha)
+
+
+@dataclass(frozen=True, slots=True)
+class GitCommitSource:
+    repository: Path
+    commit_sha: str
+
+    def file(self, path: str) -> CommittedFile:
+        """Read one regular blob from this reader's fixed commit."""
         entries = _git_output(
             (
                 "git",
                 "--literal-pathspecs",
                 "-C",
-                str(repository),
+                str(self.repository),
                 "ls-tree",
                 "-z",
                 "--full-tree",
-                commit_sha,
+                self.commit_sha,
                 "--",
                 path,
             )
         ).split(b"\0")
         entries = [entry for entry in entries if entry]
         if len(entries) != 1:
-            raise CommittedFileUnavailable(commit_sha, path)
+            raise CommittedFileUnavailable(self.commit_sha, path)
         metadata, separator, name = entries[0].partition(b"\t")
         mode, kind, oid = metadata.split()
         if (
@@ -130,7 +146,7 @@ class GitCliFileSource:
             or mode not in {b"100644", b"100755"}
             or kind != b"blob"
         ):
-            raise CommittedFileUnavailable(commit_sha, path)
+            raise CommittedFileUnavailable(self.commit_sha, path)
         blob_oid = oid.decode("ascii")
-        content = _git_output(("git", "-C", str(repository), "cat-file", "blob", blob_oid))
-        return CommittedFile(path, commit_sha, blob_oid, content)
+        content = _git_output(("git", "-C", str(self.repository), "cat-file", "blob", blob_oid))
+        return CommittedFile(path, self.commit_sha, blob_oid, content)
