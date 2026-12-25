@@ -224,3 +224,10 @@ pattern-based design reached through small tested steps, an extraction that mere
 complexity, and an unnecessary pattern that worsens the design. Include affected existing code
 and callers. These evaluations belong to the consumer; otter-kr tests protect the correctness,
 coverage, provenance, determinism, and boundedness of the evidence those evaluations consume.
+
+
+The [four-case consumer pilot](consumer-design-review-pilot.md) records an initial
+in-session application of this procedure, including real Command/extraction controls,
+synthetic divergent-patch and unnecessary-pattern cases, and explicit coverage limits.
+It does not complete independent reviewer or provider-effect validation; those remain
+open consumer work rather than a reason to widen the evidence API automatically.

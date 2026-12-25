@@ -39,7 +39,7 @@ make design judgments.
 | Structural complexity (KR-057) | Distinct operands, operation occurrences, structural paths, and per-measure diagnostics | Admit one unsupported syntax shape for one measure, with an explicit counting contract |
 | Function/class profiles (KR-058) | Exact and batch function profiles, class fields/methods, bounded decision/access/comprehension sites | Choose a concrete missing observation from a source-grounded analysis; no further profile slice is selected |
 | Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
-| Consumer validation | Existing general dogfooding and regression corpus | Select a bounded study of the newer structural/profile evidence for semantic reasoning; no dedicated study is claimed complete here |
+| Consumer validation | General dogfooding, regression corpus and an [author-informed four-case pilot](docs/consumer-design-review-pilot.md) | Independent reviewer/provider-effect trials remain open; the pilot does not establish causal improvement in agent decisions |
 
 The [design-state comparison plan](docs/design-state-comparison-plan.md) selects a proposed
 progressive delivery sequence for comparable design evidence. `python_design_snapshot` now
