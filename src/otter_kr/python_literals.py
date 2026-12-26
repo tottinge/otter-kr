@@ -6,7 +6,8 @@ import ast
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
+from otter_kr.python_sources import collect_tracked_python_trees
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,31 +96,7 @@ def find_repeated_literals(
 
     grouped: dict[tuple[str, str], list[LiteralOccurrence]] = {}
     warnings: list[dict[str, str]] = []
-    for path in (file_source or GitCliFileSource()).python_files(repository):
-        relative_path = path.relative_to(repository).as_posix()
-        try:
-            text = path.read_text(encoding="utf-8")
-            tree = ast.parse(text, filename=relative_path)
-        except UnicodeError:
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative_path,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
-            continue
-        except SyntaxError as error:
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative_path,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
-            continue
+    for relative_path, tree in collect_tracked_python_trees(repository, file_source, warnings):
         collector = _LiteralCollector(relative_path)
         collector.visit(tree)
         for key, occurrences in collector.values.items():

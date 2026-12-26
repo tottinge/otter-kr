@@ -302,3 +302,80 @@ All paths were already tracked; there are no add/ignore/delete dispositions.
 No support server was started. This third slice remains uncommitted, and nothing
 was pushed. Remaining neighborhood loops need attention to their distinct
 parse-failure formats before migration.
+
+
+## Fourth slice: repeated literals use shared source collection
+
+Baseline: `62acd8b`. Import migration was committed before this slice began.
+
+Preflight: `find_repeated_literals` has the same tracked-file enumeration,
+decode/syntax warning policy and read-error propagation as the shared collector.
+The direct production caller is the frontend's `python.literals` operation.
+Replace only source collection; retain literal classification, trivial-value
+exclusions, cross-file grouping, occurrence ordering and report serialization in
+the literal analyzer. No new behavior is admitted.
+
+Characterization before production edits protects multiline string values and
+literal coordinates across LF/CRLF/CR alongside invalid-UTF-8 and invalid-Python
+files; a separate example protects missing tracked-file propagation. This is
+green-before/green-after characterization, not strict red TDD. Existing examples
+protect repeated constants, trivial exclusions and tracked-only scope.
+
+### Before literal migration
+
+```mermaid
+flowchart TD
+    FRONTEND["python.literals frontend"] --> LITERALS
+    LITERALS["Literal classification, grouping and reports"] --> LOCAL
+    LOCAL["Local enumeration, decoding, parsing and source warnings"] --> FILES
+    EXISTING["Complexity, profiles, structural measures, test mapping, imports"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+### After literal migration
+
+```mermaid
+flowchart TD
+    FRONTEND["python.literals frontend"] --> LITERALS
+    LITERALS["Literal classification, grouping and reports"] --> SHARED
+    EXISTING["Complexity, profiles, structural measures, test mapping, imports"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+Verification: the multiline/newline cases passed first against unchanged
+production code. After adding the missing-file case, the focused literal and
+frontend selection passed **8 tests** before and after migration:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -p no:cacheprovider tests/test_python_literals.py tests/test_mcp_frontend.py -k literal
+```
+
+`UV_CACHE_DIR=/private/tmp/otter-kr-uv-cache UV_NO_SYNC=1
+PYTHONDONTWRITEBYTECODE=1 ./full_test` passed **640 tests**, Ruff lint/format
+and whitespace checks. All four characterization cases remain automated in
+`tests/test_python_literals.py`. Existing expectations are unchanged; there is no
+new-behavior red result. Tests exercise public reports and the read-error outcome;
+no further test refactoring was warranted.
+
+Scoped review covers tracked-file injection, directory validation, literal
+classification and trivial exclusions, grouping across files, occurrence ordering,
+source warnings and their ordering, missing-file propagation, report serialization
+and both typed/frontend routes. The shared collector supplies only parsed source;
+`_LiteralCollector` and `_literal_info` remain unchanged. No additional production
+change is warranted in this slice.
+
+Representation improvement: the literal analyzer no longer owns a duplicate
+source-reading/parsing loop or source-warning construction. Unique, Coherent and
+Brief improve by reusing the established source boundary; no new abstractions or
+policy flags are introduced. The source read changes from text to bytes, with
+multiline literal values and coordinates protected across all three newline forms.
+This is not a claim of exhaustive equivalence, reduced parsing work or speedup.
+
+This slice changes only the literal analyzer, its behavioral tests and this
+record. All paths were already tracked, so there are no add/ignore/delete
+dispositions. No support server was started. This fourth slice is uncommitted,
+and nothing was pushed. Other analyzers with the same warning contract remain
+migration candidates; neighborhood/inventory consumers need separate treatment
+of their distinct failure and metadata contracts.
