@@ -24,7 +24,6 @@ requests return structured rejections rather than widening the analysis silently
 The product remains Python-only and evidence-only: it does not import or execute target code,
 infer semantic concepts, assign quality scores, or recommend refactorings. The detailed admission
 boundaries and remaining research work live in [BACKLOG.md](BACKLOG.md#current-work-and-remaining-decisions).
-The [November reconciliation](docs/backlog-audit-2026-11-24.md) records the checked baseline.
 Structural complexity and evidence for semantic analysis remain development directions: function
 and class profiles, primitive density, carrier guards, variable clusters, object lifecycle, and
 external field rules provide observations for the consuming human or agent to interpret.
@@ -68,8 +67,7 @@ across the virtues and includes affected owners and callers in its investigation
 
 This is a typed-only entry point, like the existing profile tools; the compatibility router's
 admitted operations are unchanged. Automatic design judgments, inferred rename identity,
-and whole-system totals are not admitted. The [design-state comparison plan](docs/design-state-comparison-plan.md)
-records the remaining candidates.
+and whole-system totals are not admitted.
 
 ### Bounded snapshot batches
 
@@ -128,8 +126,7 @@ deltas. Missing or incorrectly typed arguments follow normal MCP schema validati
 
 Comparison works offline on supplied observations: it does not reopen repositories, recalculate
 profiles, or certify report authenticity. Both success and rejection envelopes have an empty
-`query`, avoiding duplication of report payloads. See the
-[comparison admission plan](docs/design-state-comparison-plan.md#comparison-admission-boundary).
+`query`, avoiding duplication of report payloads.
 
 ### Python structural complexity
 
@@ -228,8 +225,7 @@ Compare consistent scopes, including affected existing code, extracted owners, a
 count in the changed function may only show that machinery moved elsewhere. Primitive annotation
 density is syntactic evidence, not proof of a developed design. Consumers assess the resulting
 system across the virtues and choose a target design and small, working, tested steps toward it.
-See the [proposed design-state comparison plan](docs/design-state-comparison-plan.md) for the
-remaining snapshot and comparison work. For a change review, use
+For a change review, use
 `git_review_packet_files` with the changed paths, a history start timestamp
 (`since_unix_time`), and a `limit` to get file-level context. Then use
 `python_function_profiles` to inspect the changed definitions and follow their source

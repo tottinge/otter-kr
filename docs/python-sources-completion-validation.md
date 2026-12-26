@@ -1,9 +1,10 @@
-# Complete Python source collection and reassess
+# Python source collection: completion validation
 
-Baseline: `9f37f4c`. This completes the recommendation begun in
-[the earlier slice record](python-sources-refactoring-validation.md). The remaining
-consumer migration is one coherent completion batch, with incremental verification
-inside that batch and one complete-state human review before committing.
+Baseline: `9f37f4c`. This completes the source-collection work begun in
+[the earlier slice record](python-sources-refactoring-validation.md). The final
+consumer migration was one coherent completion batch, with incremental verification
+inside that batch and one complete-state human review before committing. It was
+committed as `a61a25c`; this is its historical validation record.
 
 ## Preflight and behavior boundary
 
@@ -101,11 +102,9 @@ file ordering, counts, warning ordering, native errors, byte metadata, source
 excerpts, pre-read filtering, strict snapshot/profile admission, committed bytes,
 identity digests, graph nodes and composite inventory selection. Domain collectors
 and metric helpers keep their implementations. No further production change is
-warranted to finish this recommendation.
+warranted to finish source collection.
 
-The final complete prescribed verification runs after this record is finalized,
-so its result can be included in the commit review without changing the tested
-workspace afterward:
+The completion batch passed 674 tests, lint, format and whitespace checks using:
 
 ```sh
 UV_CACHE_DIR=/private/tmp/otter-kr-uv-cache UV_NO_SYNC=1 PYTHONDONTWRITEBYTECODE=1 ./full_test
@@ -113,7 +112,7 @@ UV_CACHE_DIR=/private/tmp/otter-kr-uv-cache UV_NO_SYNC=1 PYTHONDONTWRITEBYTECODE
 
 ### Reassessment
 
-Recommendation 1 is implemented across all source consumers. Decoding, universal
+Shared source collection is implemented across all source consumers. Decoding, universal
 newline normalization, native AST parsing and common warning formatting have one
 owner; source enumeration and tree/function collection have an explicit shared
 home. Source failures and report shapes retain their existing domain boundaries.
@@ -127,26 +126,11 @@ removing local preprocessing. The tradeoffs are a shared dependency and a small
 parsed-value allocation. Passing tests supports Working; neither fewer source
 sites nor the extra type proves faster execution or easier future work.
 
-The other original recommendations are separate from source collection and still
-have evidence in the current code:
-
-| Candidate | Current evidence | Smallest next investigation |
-| --- | --- | --- |
-| Operation catalog | `server.py` separately declares `OPERATION_REGISTRY` and `_TYPED_TOOL_DESCRIPTORS` alongside wrappers | Gather dispatch and descriptive metadata without losing explicit typed signatures |
-| Structural neighborhood | One function still owns imports, co-occurrence, adjacency and shared-scope passes | Separate the evidence rules while retaining their weights/order |
-| Carrier predicate | Extraction still returns a five-element tuple forwarded into normalization/grouping | Introduce the already-evidenced predicate value |
-| Batch test mapping | Variable clusters and external rules still call `find_tests_for_symbol` in loops despite the batch API | Reuse existing `find_tests_for_symbols` and preserve result order |
-
-This is a targeted reassessment of those candidates, not a fresh exhaustive
-repository review. The operation catalog is the next recommendation to consider;
-no work on the other recommendations is mixed into this completion batch.
-
-### Commit boundary
+### Historical commit boundary
 
 All 17 modified production modules belong to this source-collection completion.
 The two untracked paths are explicitly classified **add**:
 `tests/test_remaining_python_sources.py` and this report. There are no ignore or
 delete decisions, no test expectation rewrites, and no support server was started.
-The complete green state will be staged for review; commit and push are not
-performed without the user's instructions. The before/after Mermaid blocks were
-checked against imports and responsibilities; no graphical renderer was run.
+The reviewed completion batch was committed as `a61a25c` and pushed to main.
+The before/after Mermaid blocks were checked against imports and responsibilities; no graphical renderer was run.

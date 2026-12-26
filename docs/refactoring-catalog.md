@@ -51,9 +51,7 @@ operation identifiers. Structural counts, annotation density, direct field acces
 source order support investigation; they do not establish semantic identity, invariant enforcement,
 or ownership. Check diagnostics and truncation before using a profile to support a hypothesis.
 See the [profile contracts](../README.md#python-function-and-class-profiles) and
-[current backlog](../BACKLOG.md#current-work-and-remaining-decisions). The
-[design-state comparison plan](design-state-comparison-plan.md) describes proposed evidence
-admissions for comparing these resulting designs; those capabilities are not shipped yet.
+[current backlog](../BACKLOG.md#current-work-and-remaining-decisions).
 
 ## Situation-to-skill index
 

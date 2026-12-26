@@ -1,5 +1,10 @@
 # Extract shared Python source collection
 
+Historical slice record: the full sequence is complete through `a61a25c`.
+Descriptions of remaining work and workspace state below apply only to their
+recorded checkpoints. See the [completion validation](python-sources-completion-validation.md)
+for the final design and verification. The before/after Mermaid diagrams are retained.
+
 Baseline: `a05ca58da0e36fb8c6fef9d1f7b9386481badcad`. This is the first
 behavior-preserving slice of the source-collection refactoring. The diagrams show
 module dependencies in this slice; arrows mean “imports or uses,” not runtime
@@ -129,11 +134,11 @@ module and existing visitor inheritance remain the principal indirection costs.
 The Mermaid blocks were reviewed against the imports; no graphical renderer was
 run. Both diagrams intentionally simplify analyzer-internal calls.
 
-## Remaining scope
+## Scope after the first slice
 
-Neighborhood and test analyzers still have their own source loops and diagnostic
-contracts. Migrating them individually is follow-up work. This slice establishes
-a shared owner without choosing a universal error policy or changing those outputs.
+At this checkpoint, neighborhood and test analyzers retained their own source
+loops and diagnostic contracts. Later slices and the completion batch migrated
+those consumers while preserving their distinct outputs.
 
 The new production module and this report are intended additions. No commit or
 push is part of this change. No support server is started for this slice.
