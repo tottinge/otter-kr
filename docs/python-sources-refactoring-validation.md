@@ -379,3 +379,88 @@ dispositions. No support server was started. This fourth slice is uncommitted,
 and nothing was pushed. Other analyzers with the same warning contract remain
 migration candidates; neighborhood/inventory consumers need separate treatment
 of their distinct failure and metadata contracts.
+
+
+## Fifth slice: type discriminations use shared source collection
+
+Baseline: `5e590f0`. Literal migration was committed before this slice began.
+
+Preflight: `find_type_discriminations` repeats tracked-file enumeration, UTF-8
+decoding, AST parsing and the source-warning policy already owned by the shared
+collector. Its direct production caller is the frontend's `python.discriminations`
+operation. Replace that source loop only; retain type-name validation, enum/type
+declaration detection, comparison and lookup collection, ordering and serialization
+in this analyzer. No new behavior is admitted.
+
+Characterization before production edits extends the existing complete enum,
+comparison and lookup example across LF/CRLF/CR without changing any expected
+fields. Separate cases protect decode-warning continuation and missing-file
+propagation. Existing examples protect syntax warnings and sorting. This is a
+characterization-backed refactoring, with no strict red TDD claim. Parameterizing
+the full existing example avoids duplicating its independent report expectations.
+
+### Before type-discrimination migration
+
+```mermaid
+flowchart TD
+    FRONTEND["python.discriminations frontend"] --> ANALYZER
+    ANALYZER["Type validation, declarations, comparisons, lookups and reports"] --> LOCAL
+    LOCAL["Local enumeration, decoding, parsing and source warnings"] --> FILES
+    EXISTING["Complexity, profiles, structural measures, tests, imports, literals"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+### After type-discrimination migration
+
+```mermaid
+flowchart TD
+    FRONTEND["python.discriminations frontend"] --> ANALYZER
+    ANALYZER["Type validation, declarations, comparisons, lookups and reports"] --> SHARED
+    EXISTING["Complexity, profiles, structural measures, tests, imports, literals"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+Verification: the extended enum/report example passed three newline cases
+against unchanged production code; the decode-warning case then passed separately.
+After adding the missing-file case, the focused analyzer/frontend selection passed
+**8 tests** before and after migration:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -p no:cacheprovider tests/test_python_discriminations.py tests/test_mcp_frontend.py -k discrimination
+```
+
+Lint requested bytes literals instead of encoding constant fixture strings. The
+fixture was simplified without changing expected results; the focused selection
+passed again. The complete prescribed `./full_test` passes **644 tests**, Ruff
+lint/format and whitespace checks, using the same contained environment as the
+preceding slices. The final suite is rerun after the fixture and record updates
+so the final workspace has complete verification. No behavior failure or strict
+red result is claimed.
+
+Scoped review covers type-name/directory validation order, injected/default
+tracked sources, declaration/member detection, chained comparisons, dictionary
+keys and subscripts, coordinate preservation, warning text/sorting, all three
+evidence-stream sort orders, report serialization and typed/router frontend
+callers. `_DiscriminationCollector` and all domain helpers remain unchanged.
+The shared collector introduces no analyzer dependency or new policy flag.
+No further production change is warranted in this slice.
+
+Test-refactor decision: extend the existing full enum example rather than copying
+its expected report into a second test. Only fixture construction changes to
+control newline bytes; existing expected evidence is unchanged. The additional
+cases exercise public reports and read-error propagation rather than private
+collector calls. No further test refactoring is needed.
+
+Representation improvement: this analyzer now shares source acquisition, decoding,
+parsing and source-warning ownership with existing consumers. Unique, Coherent
+and Brief improve; declaration, comparison and lookup rules keep their domain
+owner. No runtime speedup or exhaustive equivalence is claimed. The diagrams
+show the changed source dependencies and were checked against the imports.
+
+All three changed paths were already tracked; there are no add/ignore/delete
+dispositions. No support server was started or push performed. This fifth slice
+is ready for human review and remains uncommitted. Primitive-density analysis is
+the next compatible source-loop candidate; its file/node ordering and annotation
+counts must remain unchanged.
