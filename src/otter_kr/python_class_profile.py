@@ -4,7 +4,6 @@ import ast
 from dataclasses import dataclass
 from pathlib import Path
 
-from otter_kr.python_complexity import _collect_tracked_python_trees, _FunctionCollector
 from otter_kr.python_function_profile import (
     FunctionTarget,
     _attribute_operations,
@@ -12,6 +11,7 @@ from otter_kr.python_function_profile import (
     _profile_matches,
 )
 from otter_kr.python_primitive_density import _measure_annotations
+from otter_kr.python_sources import FunctionCollector, collect_tracked_python_trees
 
 _FIELD_SITE_LIMIT = 16
 
@@ -22,7 +22,7 @@ class ClassProfileQuery:
     limit: int
 
 
-class _ClassCollector(_FunctionCollector):
+class _ClassCollector(FunctionCollector):
     def __init__(self, path: str, qualified_name: str) -> None:
         super().__init__(path)
         self.target_name = qualified_name
@@ -74,7 +74,7 @@ def profile_python_class(repository: Path, query: ClassProfileQuery) -> dict[str
     target = query.target
     warnings: list[dict[str, str]] = []
     collector = _ClassCollector(target.path, target.qualified_name)
-    for _, tree in _collect_tracked_python_trees(
+    for _, tree in collect_tracked_python_trees(
         repository, None, warnings, target_paths={target.path}
     ):
         collector.visit(tree)

@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from otter_kr.git_files import TrackedFileSource
-from otter_kr.python_complexity import _collect_tracked_functions
+from otter_kr.python_sources import collect_tracked_functions
 
 COMPREHENSION_NODES = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
@@ -360,7 +360,7 @@ def analyze_python_structural_complexity(
         raise ValueError(f"Unsupported Python structural measure: {measure}")
     functions: list[StructuralFunction] = []
     warnings: list[dict[str, str]] = []
-    for discovered in _collect_tracked_functions(repository, file_source, warnings):
+    for discovered in collect_tracked_functions(repository, file_source, warnings):
         try:
             count = counter(discovered.node)
             diagnostic = None

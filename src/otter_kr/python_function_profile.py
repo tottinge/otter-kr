@@ -7,14 +7,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from otter_kr.python_behavioral_neighborhood import _comparison_operator
-from otter_kr.python_complexity import (
-    _collect_tracked_functions,
-    _CollectedFunction,
-    _function_metrics,
-    _FunctionCollector,
-)
+from otter_kr.python_complexity import _function_metrics
 from otter_kr.python_primitive_density import _measure_annotations, _parameter_annotations
 from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import (
+    CollectedFunction,
+    FunctionCollector,
+    collect_tracked_functions,
+)
 from otter_kr.python_structural_complexity import (
     COMPREHENSION_NODES,
     UnsupportedStructuralSyntax,
@@ -72,7 +72,7 @@ def profile_python_source_functions(
     """Parse captured bytes once and retain one profile per requested name."""
     warnings: list[dict[str, str]] = []
     tree = source.parse(warnings)
-    collector = _FunctionCollector(source.path)
+    collector = FunctionCollector(source.path)
     if tree is not None:
         collector.visit(tree)
     return [
@@ -101,9 +101,9 @@ def _profiles_for_targets(
     repository: Path, targets: Sequence[FunctionTarget]
 ) -> list[dict[str, object]]:
     selected = {(target.path, target.qualified_name): target for target in targets}
-    definitions: dict[FunctionTarget, list[_CollectedFunction]] = defaultdict(list)
+    definitions: dict[FunctionTarget, list[CollectedFunction]] = defaultdict(list)
     warnings: list[dict[str, str]] = []
-    for definition in _collect_tracked_functions(
+    for definition in collect_tracked_functions(
         repository, None, warnings, target_paths={target.path for target in targets}
     ):
         target = selected.get((definition.path, definition.qualified_name))
@@ -245,7 +245,7 @@ def _bounded_comprehension_sites(expressions: list[ast.expr]) -> dict[str, objec
 
 
 def _profile_matches(
-    matches: list[_CollectedFunction], warnings: list[dict[str, str]]
+    matches: list[CollectedFunction], warnings: list[dict[str, str]]
 ) -> dict[str, object]:
     if not matches:
         return {"match_status": "unavailable" if warnings else "not_found", "warnings": warnings}
