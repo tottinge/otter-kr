@@ -215,3 +215,90 @@ No reduction in per-request parse count or runtime speedup is claimed.
 This slice changes the mapper, its behavioral tests and this design record. There
 are no new untracked paths, ignore/delete decisions, support servers, commits or
 pushes in this second slice.
+
+
+## Third slice: import analysis uses shared source collection
+
+Baseline: `b331f4f`. The test-mapper migration was committed before this slice.
+
+Preflight: `import_python` owns another tracked-file enumeration, UTF-8 decode,
+AST parse and warning loop. Its decode/syntax warning format and read-error
+propagation match the shared collector. Direct consumers include graph analysis,
+review context and the frontend; structural neighborhoods reuse its relative
+import resolution. This slice replaces only source collection and retains module
+identity, relative-import resolution, unresolved-import warnings, edge construction
+and final sorting in the import analyzer. No new behavior is admitted.
+
+Before production edits, characterize package-initializer import identity and
+line numbers across LF/CRLF/CR while another tracked file has invalid UTF-8;
+characterize propagation of a missing tracked file separately. Existing examples
+protect tracked-only scope, ordinary import edges, unresolved relative imports,
+syntax warnings and deterministic ordering. This is a characterization-backed
+refactoring, not a new-behavior red/green TDD claim.
+
+### Before import migration
+
+```mermaid
+flowchart TD
+    CALLERS["Frontend, graph analysis, review context"] --> IMPORTS
+    IMPORTS["Import analyzer: module identity, import edges and reports"] --> LOCAL
+    LOCAL["Local file enumeration, decoding, parsing and source warnings"] --> FILES
+    EXISTING["Complexity, profiles, structural measurements, test mapping"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+### After import migration
+
+```mermaid
+flowchart TD
+    CALLERS["Frontend, graph analysis, review context"] --> IMPORTS
+    IMPORTS["Import analyzer: module identity, import edges and reports"] --> SHARED
+    EXISTING["Complexity, profiles, structural measurements, test mapping"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+The diagrams show the source-collection dependencies affected by this slice.
+Structural neighborhoods still use the import analyzer's relative-target resolver;
+they retain their own source parsing and distinct diagnostics. The relative-target
+resolver itself is unchanged.
+
+Verification: the new newline/decode-warning cases passed first against unchanged
+production code. The missing-file case and existing import, review, neighborhood
+and graph selections then passed **30 tests** before migration (22 and 8 in two
+commands), and the same selection passed **30 tests** afterward. An initial test
+command referenced a nonexistent graph test filename and collected nothing; the
+corrected selection used `tests/test_evidence_graph.py`. No failing behavior test
+is claimed. Existing expected results were not rewritten.
+
+`UV_CACHE_DIR=/private/tmp/otter-kr-uv-cache UV_NO_SYNC=1
+PYTHONDONTWRITEBYTECODE=1 ./full_test` passed **636 tests**, Ruff lint/format
+and whitespace checks. A finite differential probe compared twelve complete
+import reports against `b331f4f` across four source examples and LF/CRLF/CR, each
+with an invalid-UTF-8 tracked file. Package identity, aliases, unresolved relative
+imports, nested imports, multiline strings and source-warning reports matched.
+The four new boundary cases remain in `tests/test_python_imports.py`.
+
+Scoped review covers injected/default file sources, directory validation,
+relative-path reconstruction, package initializer detection, source module names,
+relative-target resolution, source versus import-specific warning ownership,
+edge/warning ordering, report serialization and the graph/review/frontend callers.
+The shared collector does not import the analyzer, so this adds no import cycle.
+No further production or test refactoring is warranted in this slice. The new
+tests describe observable reports and file-read failure, without locking down
+collector calls or internal traversal.
+
+Representation improvement: import analysis no longer maintains its own source
+acquisition, decoding, syntax parsing or source-warning construction. Import
+resolution and unresolved-import diagnostics retain their domain owner. Unique,
+Coherent and Brief improve through reuse of an existing boundary; no policy flags
+or new abstractions were introduced. Reading bytes instead of text is covered by
+newline characterization, but this is not a claim of exhaustive equivalence or
+runtime acceleration.
+
+This slice changes only the import analyzer, its behavioral tests and this record.
+All paths were already tracked; there are no add/ignore/delete dispositions.
+No support server was started. This third slice remains uncommitted, and nothing
+was pushed. Remaining neighborhood loops need attention to their distinct
+parse-failure formats before migration.

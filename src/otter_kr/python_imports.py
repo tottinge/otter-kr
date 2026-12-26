@@ -6,8 +6,9 @@ import ast
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
 from otter_kr.python_identity import module_name
+from otter_kr.python_sources import collect_tracked_python_trees
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,35 +67,9 @@ def import_python(
 
     edges: list[PythonImportEdge] = []
     warnings: list[dict[str, str]] = []
-    candidates = (file_source or GitCliFileSource()).python_files(repository)
-    for path in candidates:
-        relative = path.relative_to(repository)
-        relative_path = relative.as_posix()
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeError:
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative_path,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
-            continue
+    for relative_path, tree in collect_tracked_python_trees(repository, file_source, warnings):
+        relative = Path(relative_path)
         source_module = module_name(relative)
-        try:
-            tree = ast.parse(text, filename=relative_path)
-        except SyntaxError as error:
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative_path,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
-            continue
 
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

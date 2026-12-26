@@ -1,7 +1,15 @@
 from pathlib import Path
 
+import pytest
+
 from otter_kr.python_imports import import_python
-from tests.support import assert_invalid_python_warning, git_repository, write_python
+from tests.support import (
+    assert_invalid_python_warning,
+    assert_unreadable_file_warning,
+    git_repository,
+    write_bytes,
+    write_python,
+)
 
 
 class ReversedFileSource:
@@ -138,3 +146,46 @@ def test_sorts_import_edges_deterministically(tmp_path: Path) -> None:
             "line": 2,
         },
     ]
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"], ids=["lf", "crlf", "cr"])
+def test_preserves_package_import_lines_and_decode_warnings_across_newlines(
+    tmp_path: Path, newline: bytes
+) -> None:
+    write_bytes(
+        tmp_path,
+        "pkg/__init__.py",
+        newline.join([b"# package exports", b"from .models import Payment", b""]),
+    )
+    write_bytes(tmp_path, "bad_encoding.py", b"\xff")
+    git_repository(tmp_path, "pkg", "bad_encoding.py")
+
+    report = import_python(tmp_path)
+
+    assert [edge.to_dict() for edge in report.edges] == [
+        {
+            "path": "pkg/__init__.py",
+            "source_module": "pkg",
+            "target_module": "pkg.models",
+            "imported_names": ["Payment"],
+            "relative_level": 1,
+            "line": 2,
+        }
+    ]
+    assert len(report.warnings) == 1
+    assert_unreadable_file_warning(report.warnings[0], "bad_encoding.py")
+
+
+def test_propagates_missing_tracked_file_instead_of_returning_partial_imports(
+    tmp_path: Path,
+) -> None:
+    missing = tmp_path / "missing.py"
+
+    class MissingFileSource:
+        def python_files(self, repository: Path) -> list[Path]:
+            return [missing]
+
+    with pytest.raises(FileNotFoundError) as failure:
+        import_python(tmp_path, file_source=MissingFileSource())
+
+    assert failure.value.filename == str(missing)
