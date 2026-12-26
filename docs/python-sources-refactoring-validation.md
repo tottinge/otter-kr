@@ -137,3 +137,81 @@ a shared owner without choosing a universal error policy or changing those outpu
 
 The new production module and this report are intended additions. No commit or
 push is part of this change. No support server is started for this slice.
+
+
+## Second slice: test mapping uses shared source collection
+
+Baseline: `21cf583`. The first extraction was committed before this slice began.
+The following diagrams preserve the next step separately for the experience report.
+
+Preflight: `find_tests_for_symbols` repeats file enumeration, decoding, AST parsing
+and the same decode/syntax warning policy already owned by PythonSource. Its
+single-symbol wrapper and the frontend, review packet, variable-cluster and
+external-field callers depend on the resulting test evidence. No new behavior is
+admitted. Replace only that source loop with `collect_tracked_python_trees`;
+retain symbol validation, batch behavior, parent mapping, import/name evidence,
+report sorting and warning ordering in the test mapper.
+
+The source boundary changes from text reading with universal newline translation
+to captured bytes parsed by PythonSource. Characterization before production edits
+protects LF, CRLF and CR evidence coordinates and missing tracked-file propagation.
+The newline cases passed first; the missing-file case and existing mapper/caller
+selection then passed **34 tests** against unchanged production code. This is
+green-before/green-after characterization, not a strict red TDD cycle.
+Existing cases independently protect decode/syntax warnings and report ordering.
+
+```mermaid
+flowchart TD
+    CALLERS["Frontend, review packets, variable clusters, external-field rules"] --> MAPPER
+    MAPPER["Test mapper: symbol validation, evidence and reports"] --> LOCAL
+    LOCAL["Local enumeration, text decoding, parsing and warnings"] --> FILES
+    EXISTING["Complexity, structural measurements, function/class profiles"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+```mermaid
+flowchart TD
+    CALLERS["Frontend, review packets, variable clusters, external-field rules"] --> MAPPER
+    MAPPER["Test mapper: symbol validation, evidence and reports"] --> SHARED
+    EXISTING["Complexity, structural measurements, function/class profiles"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+The second diagram describes this slice's resulting dependencies. Neighborhood
+analyzers retain separate loops; their diagnostics differ and are outside this
+slice. No new policy flags, wrappers or caches are needed for the test mapper.
+
+Post-migration verification: the same focused selection passed **34 tests**;
+`UV_CACHE_DIR=/private/tmp/otter-kr-uv-cache UV_NO_SYNC=1
+PYTHONDONTWRITEBYTECODE=1 ./full_test` passed **632 tests**, Ruff lint/format,
+and whitespace checks. The four added cases also ran against the incumbent before
+migration. Existing expectations remain unchanged. No further test refactoring
+was warranted: the new cases exercise observable evidence and error outcomes
+through the mapper's public entry point, without asserting helper calls.
+
+A temporary differential probe compared complete batch results against `21cf583`
+for twelve cases: four source examples across LF, CRLF and CR, each accompanied
+by an invalid-UTF-8 file. It includes aliases, multiple/repeated requested symbols,
+nested async scopes, syntax errors and multiline strings. All results matched.
+This is finite corroboration, not exhaustive proof; the four boundary cases are
+retained as automated tests in `tests/test_python_tests.py`.
+
+Scoped review covers mapper validation/error precedence, empty symbol batches,
+file-source injection, shared collector defaults, warning text/sorting, parent
+mapping, matching imports, evidence sorting and its direct callers. File read
+errors still propagate; decode/syntax failures still produce warnings. Symbol
+analysis and serialization remain in the mapper. No further change is required
+in this slice. The import analyzer also has a potentially compatible source loop;
+that is a separate follow-up, as are neighborhood diagnostic differences.
+
+Representation improvement: the mapper no longer owns duplicate decode/syntax
+warning construction or tracked-source parsing. Changes to those shared rules
+now have one owner for this consumer. Unique, Coherent and Brief improve without
+a new abstraction; the cost is one dependency on the source-collection module.
+No reduction in per-request parse count or runtime speedup is claimed.
+
+This slice changes the mapper, its behavioral tests and this design record. There
+are no new untracked paths, ignore/delete decisions, support servers, commits or
+pushes in this second slice.

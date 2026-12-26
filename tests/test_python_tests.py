@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from otter_kr.python_tests import find_tests_for_symbol
 from tests.support import (
     assert_invalid_python_warning,
@@ -348,3 +350,56 @@ def test_reports_relative_nested_and_deterministically_sorted_matching_imports(
         (report.matching_imports[2], beta_source),
     ]:
         assert_import_matches_source(matching_import, source)
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"], ids=["lf", "crlf", "cr"])
+def test_preserves_test_evidence_coordinates_across_source_newlines(
+    tmp_path: Path, newline: bytes
+) -> None:
+    content = newline.join(
+        [
+            b"from app.service import collect_payment as pay",
+            b"",
+            b"def test_payment():",
+            b"    pay()",
+            b"",
+        ]
+    )
+    write_bytes(tmp_path, "tests/test_service.py", content)
+    git_repository(tmp_path, "tests")
+
+    report = find_tests_for_symbol(tmp_path, "collect_payment")
+
+    assert report.warnings == ()
+    assert len(report.candidates) == 1
+    candidate = report.candidates[0]
+    assert (candidate.path, candidate.qualified_name, candidate.line, candidate.column) == (
+        "tests/test_service.py",
+        "test_payment",
+        3,
+        0,
+    )
+    assert [item.to_dict() for item in candidate.evidence] == [
+        {
+            "kind": "imported_alias",
+            "line": 4,
+            "column": 4,
+            "name": "pay",
+            "expression": "pay()",
+        }
+    ]
+
+
+def test_propagates_missing_tracked_file_instead_of_returning_partial_evidence(
+    tmp_path: Path,
+) -> None:
+    missing = tmp_path / "missing.py"
+
+    class MissingFileSource:
+        def python_files(self, repository: Path) -> list[Path]:
+            return [missing]
+
+    with pytest.raises(FileNotFoundError) as failure:
+        find_tests_for_symbol(tmp_path, "collect_payment", file_source=MissingFileSource())
+
+    assert failure.value.filename == str(missing)
