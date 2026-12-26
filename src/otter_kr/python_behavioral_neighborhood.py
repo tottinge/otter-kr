@@ -10,7 +10,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from otter_kr.git_files import GitCliFileSource, GitRepository
+from otter_kr.git_files import GitRepository
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +60,7 @@ def find_behavioral_neighborhood(
     if not seed.isidentifier():
         raise InvalidBehavioralSeed("Seed must be a Python identifier")
     root = repository.root
-    files = GitCliFileSource().python_files(root)
+    files = tracked_python_files(root)
     sources = [(path.relative_to(root).as_posix(), path) for path in files]
     return _measure_behavioral_neighborhood(seed, sources)
 
@@ -117,7 +119,7 @@ def _measure_behavioral_neighborhood(
     failures: list[dict[str, object]] = []
     for relative, path in sources:
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+            tree = PythonSource.read(path, relative_path=relative).parsed().tree
         except (SyntaxError, UnicodeError) as error:
             failures.append({"path": relative, "message": str(error)})
         else:

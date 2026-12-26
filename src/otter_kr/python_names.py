@@ -6,8 +6,10 @@ import ast
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
 from otter_kr.python_identity import identifier_words
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,11 +103,11 @@ def find_names(
 
     occurrences: list[NameOccurrence] = []
     failures: list[ParseFailure] = []
-    python_files = (file_source or GitCliFileSource()).python_files(repository)
+    python_files = tracked_python_files(repository, file_source)
     for path in python_files:
         relative_path = path.relative_to(repository).as_posix()
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative_path)
+            tree = PythonSource.read(path, relative_path=relative_path).parsed().tree
         except (SyntaxError, UnicodeError) as error:
             failures.append(
                 ParseFailure(

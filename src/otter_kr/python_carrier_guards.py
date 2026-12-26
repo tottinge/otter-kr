@@ -10,7 +10,9 @@ import ast
 from dataclasses import dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -477,31 +479,12 @@ def find_carrier_guards(
 
     occurrences: list[CarrierGuardOccurrence] = []
     warnings: list[dict[str, str]] = []
-    for path in (file_source or GitCliFileSource()).python_files(repository):
+    for path in tracked_python_files(repository, file_source):
         relative = path.relative_to(repository).as_posix()
         if path_bound is not None and relative not in path_bound:
             continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
-        except UnicodeError:
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
-            continue
-        except SyntaxError as error:
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
+        tree = PythonSource.read(path, relative_path=relative).parse(warnings)
+        if tree is None:
             continue
         collector = _CarrierGuardCollector(relative, carrier)
         collector.visit(tree)

@@ -6,11 +6,11 @@ from pathlib import Path
 from otter_kr.evidence_context import EvidenceContext
 from otter_kr.git_branch_growth import collect_branch_additions
 from otter_kr.git_distributions import collect_git_distributions
-from otter_kr.git_files import GitCliFileSource
 from otter_kr.git_hotspots import collect_git_hotspots
 from otter_kr.git_ownership import collect_git_ownership
 from otter_kr.python_duplicates import find_duplicate_helpers
 from otter_kr.python_groups import find_repeated_groups
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +41,7 @@ def collect_representation_inventory(
     paths: tuple[str, ...] | None = None,
 ) -> RepresentationInventory:
     context = EvidenceContext.from_git()
-    python_files = GitCliFileSource().python_files(repository.resolve())
+    python_files = tracked_python_files(repository.resolve())
     selected_paths = set(paths) if paths is not None else None
     if selected_paths is not None:
         python_files = [

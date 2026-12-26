@@ -6,8 +6,9 @@ import ast
 from dataclasses import dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource
 from otter_kr.python_imports import import_python
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 from otter_kr.python_tests import find_tests_for_symbols
 
 
@@ -33,7 +34,7 @@ def collect_python_review_context(
     paths: tuple[str, ...] | None = None,
 ) -> PythonReviewContext:
     resolved = repository.resolve()
-    files = GitCliFileSource().python_files(resolved)
+    files = tracked_python_files(resolved)
     selected_paths = paths or ((path,) if path is not None else None)
     if selected_paths is not None:
         files = [
@@ -45,7 +46,7 @@ def collect_python_review_context(
     for path in files:
         relative = path.relative_to(resolved).as_posix()
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+            tree = PythonSource.read(path, relative_path=relative).parsed().tree
         except (OSError, SyntaxError, UnicodeError):
             continue
         for node in ast.walk(tree):

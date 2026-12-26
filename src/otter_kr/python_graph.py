@@ -7,13 +7,14 @@ from pathlib import Path
 from otter_kr.evidence_graph import EvidenceEdge, EvidenceGraph, build_evidence_graph
 from otter_kr.python_identity import module_name
 from otter_kr.python_imports import import_python
+from otter_kr.python_sources import tracked_python_files
 
 
 def build_python_import_graph(repository: Path) -> EvidenceGraph:
     report = import_python(repository)
     tracked = {
         module_name(path.relative_to(repository.resolve()))
-        for path in _tracked_python_files(repository)
+        for path in tracked_python_files(repository.resolve())
     }
     import_targets = {module: module for module in tracked}
     for module in tracked:
@@ -33,9 +34,3 @@ def build_python_import_graph(repository: Path) -> EvidenceGraph:
         parameters={"tracked_by": "git", "language": "python", "pathspec": "*.py"},
         nodes=tuple(sorted(tracked)),
     )
-
-
-def _tracked_python_files(repository: Path) -> list[Path]:
-    from otter_kr.git_files import GitCliFileSource
-
-    return GitCliFileSource().python_files(repository.resolve())

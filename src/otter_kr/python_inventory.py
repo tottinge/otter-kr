@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import ast
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
 from otter_kr.python_identity import module_name
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,12 +85,13 @@ def inventory_python(
 
     files: list[PythonFileEvidence] = []
     warnings: list[dict[str, str]] = []
-    candidates = (file_source or GitCliFileSource()).python_files(repository)
+    candidates = tracked_python_files(repository, file_source)
     for path in candidates:
         relative = path.relative_to(repository)
         relative_path = relative.as_posix()
         try:
-            content = path.read_bytes()
+            captured = PythonSource.read(path, relative_path=relative_path)
+            content = captured.content
         except OSError as error:
             files.append(_file_evidence(relative, b"", "unreadable", readable=False))
             warnings.append(
@@ -98,20 +100,11 @@ def inventory_python(
             continue
 
         try:
-            text = content.decode("utf-8")
-        except UnicodeError:
+            captured.parsed()
+        except UnicodeError as error:
             files.append(_file_evidence(relative, content, "unreadable"))
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative_path,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
+            warnings.append(captured.warning(error))
             continue
-
-        try:
-            ast.parse(text, filename=relative_path)
         except SyntaxError as error:
             syntax_error = {
                 "line": error.lineno or 0,
@@ -119,15 +112,7 @@ def inventory_python(
                 "message": error.msg,
             }
             files.append(_file_evidence(relative, content, "syntax_error", syntax_error))
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative_path,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
+            warnings.append(captured.warning(error))
             continue
 
         files.append(_file_evidence(relative, content, "ok"))

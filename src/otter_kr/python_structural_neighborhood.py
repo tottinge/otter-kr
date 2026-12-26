@@ -7,10 +7,12 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
 from otter_kr.python_identity import identifier_words, module_name
 from otter_kr.python_imports import resolve_relative_target
 from otter_kr.python_neighborhood import node_name
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +58,7 @@ def find_structural_neighborhood(
         raise ValueError(f"Repository is not a directory: {repository}")
     if not identifier_words(seed):
         raise ValueError("Seed must contain at least one letter or number")
-    files = (file_source or GitCliFileSource()).python_files(repository)
+    files = tracked_python_files(repository, file_source)
     counts: Counter[str] = Counter()
     evidence: Counter[tuple[str, str]] = Counter()
     failures: list[dict[str, object]] = []
@@ -64,7 +66,7 @@ def find_structural_neighborhood(
         relative_path = path.relative_to(repository)
         relative = relative_path.as_posix()
         try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+            tree = PythonSource.read(path, relative_path=relative).parsed().tree
         except (SyntaxError, UnicodeError) as error:
             failures.append({"path": relative, "message": str(error)})
             continue

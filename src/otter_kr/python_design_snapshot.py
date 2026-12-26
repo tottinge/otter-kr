@@ -19,6 +19,7 @@ from otter_kr.python_function_profile import (
     profile_python_source_functions,
 )
 from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 MAX_SNAPSHOT_TARGETS = 16
 
@@ -95,7 +96,7 @@ class SnapshotState:
 
     def bind(self, repository: GitRepository) -> Callable[[str], SnapshotSource]:
         if self.revision is None:
-            tracked = set(GitCliFileSource().python_files(repository.root))
+            tracked = set(tracked_python_files(repository.root))
             return partial(_working_tree_snapshot, repository, tracked=tracked)
         commit = _resolve_snapshot_commit(repository, self.revision)
         return partial(_committed_snapshot, commit)
@@ -118,12 +119,12 @@ def _working_tree_source(
     try:
         if path.resolve() != path or not path.is_file():
             raise OSError("Expected a regular tracked file.")
-        content = path.read_bytes()
+        source = PythonSource.read(path, relative_path=relative_path)
     except OSError as error:
         raise SnapshotSourceError(
             "source_unavailable", "Could not read a regular tracked source file."
         ) from error
-    return PythonSource(relative_path, content)
+    return source
 
 
 def _resolve_snapshot_commit(repository: GitRepository, revision: str) -> GitCommitSource:

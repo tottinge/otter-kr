@@ -8,8 +8,9 @@ from itertools import combinations
 from pathlib import Path
 
 from otter_kr.git_cli_history import GitCliHistory
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
 from otter_kr.git_history_snapshot import collect_git_history_snapshot
+from otter_kr.python_sources import collect_tracked_python_trees
 from otter_kr.python_tests import find_tests_for_symbol
 
 
@@ -461,30 +462,7 @@ def find_external_field_rules(
     accesses: list[FieldAccess] = []
     rule_occurrences: list[RuleOccurrence] = []
     warnings: list[dict[str, str]] = []
-    for path in (file_source or GitCliFileSource()).python_files(repository):
-        relative = path.relative_to(repository).as_posix()
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
-        except UnicodeError:
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
-            continue
-        except SyntaxError as error:
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
-            continue
+    for relative, tree in collect_tracked_python_trees(repository, file_source, warnings):
         declarations.extend(_class_declarations(tree, relative, carrier))
         collector = _ExternalAccessCollector(relative, carrier)
         collector.visit(tree)

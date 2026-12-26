@@ -22,6 +22,13 @@ class CollectedFunction:
     end_line: int
 
 
+def tracked_python_files(
+    repository: Path, file_source: TrackedFileSource | None = None
+) -> list[Path]:
+    """Enumerate tracked sources in provider order; callers retain root admission."""
+    return (file_source or GitCliFileSource()).python_files(repository)
+
+
 def collect_tracked_python_trees(
     repository: Path,
     file_source: TrackedFileSource | None,
@@ -32,14 +39,14 @@ def collect_tracked_python_trees(
     repository = repository.resolve()
     if not repository.is_dir():
         raise ValueError(f"Repository is not a directory: {repository}")
-    for path in (file_source or GitCliFileSource()).python_files(repository):
+    for path in tracked_python_files(repository, file_source):
         relative = path.relative_to(repository).as_posix()
         if target_paths is not None and relative not in target_paths:
             continue
         try:
             if target_paths is not None and (path.resolve() != path or not path.is_file()):
                 raise OSError("Expected a regular tracked file.")
-            content = path.read_bytes()
+            source = PythonSource.read(path, relative_path=relative)
         except OSError:
             if target_paths is None:
                 raise
@@ -51,7 +58,7 @@ def collect_tracked_python_trees(
                 }
             )
             continue
-        tree = PythonSource(relative, content).parse(warnings)
+        tree = source.parse(warnings)
         if tree is not None:
             yield relative, tree
 

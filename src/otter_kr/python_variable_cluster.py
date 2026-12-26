@@ -7,9 +7,10 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from otter_kr.git_cli_history import GitCliHistory
-from otter_kr.git_files import GitCliFileSource
 from otter_kr.git_history_snapshot import collect_git_history_snapshot
 from otter_kr.python_guard_context import GuardContext, GuardedScopeVisitor
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 from otter_kr.python_tests import find_tests_for_symbol
 
 
@@ -271,11 +272,11 @@ def _find_variable_cluster(
     aliases: list[AliasEvidence] = []
     boundaries: list[BoundaryEvidence] = []
     warnings: list[dict[str, str]] = []
-    for path in GitCliFileSource().python_files(repository.resolve()):
+    for path in tracked_python_files(repository.resolve()):
         relative = path.relative_to(repository.resolve()).as_posix()
         try:
-            source = path.read_text(encoding="utf-8")
-            tree = ast.parse(source, filename=relative)
+            parsed = PythonSource.read(path, relative_path=relative).parsed()
+            source, tree = parsed.text, parsed.tree
         except (OSError, UnicodeError, SyntaxError) as error:
             warnings.append({"path": relative, "message": str(error)})
             continue

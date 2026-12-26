@@ -7,10 +7,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from otter_kr.git_cli_history import GitCliHistory
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
 from otter_kr.git_history_snapshot import collect_git_history_snapshot
 from otter_kr.git_ports import CommitFileChangeSource
 from otter_kr.python_guard_context import GuardContext, GuardedScopeVisitor
+from otter_kr.python_source import PythonSource
+from otter_kr.python_sources import tracked_python_files
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,7 +333,7 @@ def find_object_lifecycle(
         raise ValueError(f"Repository is not a directory: {repository}")
     if not carrier or not carrier.isidentifier():
         raise ValueError("Carrier must be a Python identifier")
-    files = (file_source or GitCliFileSource()).python_files(repository)
+    files = tracked_python_files(repository, file_source)
     constructions: list[ConstructionSite] = []
     operations: list[FieldOperation] = []
     aliases: list[AliasLink] = []
@@ -340,8 +342,8 @@ def find_object_lifecycle(
     for path in files:
         relative = path.relative_to(repository).as_posix()
         try:
-            source = path.read_text(encoding="utf-8")
-            tree = ast.parse(source, filename=relative)
+            parsed = PythonSource.read(path, relative_path=relative).parsed()
+            source, tree = parsed.text, parsed.tree
         except (SyntaxError, UnicodeError) as error:
             failures.append({"path": relative, "message": str(error)})
             continue
