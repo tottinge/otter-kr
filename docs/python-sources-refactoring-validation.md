@@ -464,3 +464,92 @@ dispositions. No support server was started or push performed. This fifth slice
 is ready for human review and remains uncommitted. Primitive-density analysis is
 the next compatible source-loop candidate; its file/node ordering and annotation
 counts must remain unchanged.
+
+
+## Sixth slice: primitive density uses shared source collection
+
+Baseline: `3a35977`. Type-discrimination migration was committed first.
+
+Preflight: `analyze_primitive_density` repeats source enumeration, UTF-8 decoding,
+AST parsing and the common warning policy. Its direct source-analysis caller is
+the frontend's `python.primitive_density` operation. Function/class profiling also
+imports annotation measurement helpers from this module; those helpers are outside
+the source-loop change and remain untouched. Replace only source collection;
+preserve annotation classification, counts and ratios, qualified node names,
+source coordinates, file/node ordering and serialization. No new behavior is admitted.
+
+Before production edits, extend the existing count/ratio example across LF/CRLF/CR
+and assert coordinates. Characterize injected file order, node order, sorted source
+warnings and continuation past decode/syntax failures together; separately protect
+missing tracked-file propagation. Keep independent expected counts and ratios.
+This is a characterization-backed refactoring, with no strict red TDD claim.
+
+### Before primitive-density migration
+
+```mermaid
+flowchart TD
+    FRONTEND["python.primitive_density frontend"] --> DENSITY
+    DENSITY["Annotation classification, file/node counts and reports"] --> LOCAL
+    LOCAL["Local enumeration, decoding, parsing and source warnings"] --> FILES
+    EXISTING["Existing shared-source consumers"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+### After primitive-density migration
+
+```mermaid
+flowchart TD
+    FRONTEND["python.primitive_density frontend"] --> DENSITY
+    DENSITY["Annotation classification, file/node counts and reports"] --> SHARED
+    EXISTING["Existing shared-source consumers"] --> SHARED
+    SHARED["python_sources.py: shared collection"] --> FILES["TrackedFileSource"]
+    SHARED --> PS["PythonSource: decoding, parsing and diagnostics"]
+```
+
+Diagrams cover source collection; the existing function/class profile dependency
+on density's annotation helpers is unchanged and omitted for this focused view.
+
+Focused verification: the count/ratio example first passed all three newline
+cases against unchanged production code. The ordering/warning example then passed
+individually. After adding the missing-file example, the focused analyzer/frontend
+selection passed **7 tests** before and after migration:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -p no:cacheprovider tests/test_python_primitive_density.py tests/test_mcp_frontend.py -k primitive_density
+```
+
+Existing count and ratio expectations remain unchanged; coordinate assertions
+extend the same independent example. No behavior failure or strict red result is
+claimed. Tests use controlled file bytes and ordering from an injected source.
+No further test refactoring is warranted; source collection implementation calls
+are not asserted. Ruff lint/format and whitespace checks pass on this slice.
+The complete prescribed suite is run after this record is finalized and before
+staging, using the command below; its final result is included in the commit
+review and associated commit message rather than requiring a later record edit.
+
+```sh
+UV_CACHE_DIR=/private/tmp/otter-kr-uv-cache UV_NO_SYNC=1 PYTHONDONTWRITEBYTECODE=1 ./full_test
+```
+
+Scoped review covers directory validation, injected/default source enumeration,
+file and AST node ordering, qualified names and coordinates, primitive/specialized
+classification, count/ratio derivation, decode/syntax warnings and warning sorting,
+read-error propagation and serialization. The frontend is the source-analysis
+caller; function/class profiles still use the unchanged annotation helpers.
+`_DensityCollector`, `_annotation_kind`, `_parameter_annotations` and
+`_measure_annotations` retain their implementations. No further production change
+is warranted in this slice, and no import cycle or new policy flag is introduced.
+
+Representation improvement: primitive density now shares source acquisition,
+decoding, parsing and source-warning ownership with existing consumers. Unique,
+Coherent and Brief improve while density rules retain their owner. Per-file source
+parsing still occurs once; no speedup or exhaustive equivalence is claimed. The
+main tradeoff is the dependency on the established source-collection module.
+
+All three changed paths were already tracked; there are no add/ignore/delete
+dispositions. No support server was started or push performed. This sixth slice
+is prepared for human review without committing it. Repeated-group analysis is
+the next compatible source-loop candidate; group membership and output ordering
+must stay in that analyzer. Neighborhood/inventory consumers still have distinct
+failure or metadata contracts requiring separate treatment.

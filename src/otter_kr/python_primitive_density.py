@@ -6,7 +6,8 @@ import ast
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from otter_kr.git_files import GitCliFileSource, TrackedFileSource
+from otter_kr.git_files import TrackedFileSource
+from otter_kr.python_sources import collect_tracked_python_trees
 
 _PRIMITIVE_NAMES = {"bool", "bytes", "dict", "float", "int", "list", "set", "str", "tuple"}
 _GENERIC_NAMES = {
@@ -182,30 +183,7 @@ def analyze_primitive_density(
 
     files: list[PrimitiveDensityFile] = []
     warnings: list[dict[str, str]] = []
-    for path in (file_source or GitCliFileSource()).python_files(repository):
-        relative = path.relative_to(repository).as_posix()
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
-        except UnicodeError:
-            warnings.append(
-                {
-                    "code": "unreadable_file",
-                    "path": relative,
-                    "message": "File could not be decoded as UTF-8.",
-                }
-            )
-            continue
-        except SyntaxError as error:
-            warnings.append(
-                {
-                    "code": "invalid_python",
-                    "path": relative,
-                    "message": (
-                        f"Syntax error at line {error.lineno}, column {error.offset}: {error.msg}"
-                    ),
-                }
-            )
-            continue
+    for relative, tree in collect_tracked_python_trees(repository, file_source, warnings):
         collector = _DensityCollector()
         collector.visit(tree)
         files.append(PrimitiveDensityFile(relative, tuple(collector.nodes)))
