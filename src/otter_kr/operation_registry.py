@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol
 
-from otter_kr.repository_command import RepositoryCommand, reject_repository_error
+from otter_kr.repository_command import RepositoryCommand
 
 
 class InvalidOperationQuery(ValueError):
@@ -273,35 +273,6 @@ class CarrierGuardsQuery:
         if not text or candidate.is_absolute() or ".." in candidate.parts:
             raise InvalidOperationQuery("path must be a repository-relative path without '..'.")
         return cls(carrier, (candidate.as_posix(),))
-
-
-@dataclass(frozen=True, slots=True)
-class OperationSpec:
-    analyzer: object
-    requires_term: bool = False
-    term_message: str | None = None
-    value_error_policy: Callable[[ValueError], ValueError] = reject_repository_error
-    repository_factory: Callable[[Path], object] = Path
-
-    def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        """Admit a simple operation, then prepare its complete execution contract."""
-        if self.requires_term and request.term is None:
-            return context.reject(
-                request.operation,
-                request.repository_root,
-                self.term_message or "A term is required.",
-                **request.validation_query(),
-            )
-        args = (request.term,) if self.requires_term else ()
-        command = RepositoryCommand.prepare(
-            request.repository_root,
-            self.analyzer,
-            *args,
-            repository_factory=self.repository_factory,
-            value_error_policy=self.value_error_policy,
-        )
-        metadata = {"term": request.term if self.requires_term else None}
-        return context.query_run(command, **metadata)
 
 
 def validate_compact_detail(value: object, parameter: str, operation: str) -> object:

@@ -3,12 +3,13 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from inspect import Parameter, Signature
+from pathlib import Path
 
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from otter_kr.operation_registry import InvalidOperationQuery, OperationContext, ResearchRequest
-from otter_kr.repository_command import RepositoryCommand
+from otter_kr.repository_command import RepositoryCommand, reject_repository_error
 
 
 def _invoke_research(
@@ -62,6 +63,8 @@ class OperationDefinition:
     typed_invocation: Callable[..., dict] = _invoke_research
     compatibility: bool = True
     compatibility_execution: Callable[..., object] | None = None
+    repository_factory: Callable[[Path], object] = Path
+    value_error_policy: Callable[[ValueError], ValueError] = reject_repository_error
 
     @property
     def name(self) -> str:
@@ -117,6 +120,19 @@ class OperationDefinition:
             query[parameter.compatibility_key] = value
         return arguments, query
 
+    def prepare_command(
+        self, repository_root: str, *args: object, **kwargs: object
+    ) -> RepositoryCommand:
+        """Bind the analyzer with the repository and error policies owned by this record."""
+        return RepositoryCommand.prepare(
+            repository_root,
+            self.analyzer,
+            *args,
+            repository_factory=self.repository_factory,
+            value_error_policy=self.value_error_policy,
+            **kwargs,
+        )
+
     def execute(self, request: ResearchRequest, context: OperationContext) -> object:
         """Bind compatibility inputs before applying the operation's execution policy."""
         if self.compatibility_execution is not None:
@@ -131,6 +147,6 @@ class OperationDefinition:
                 **request.validation_query(),
             )
         return context.query_run(
-            RepositoryCommand.prepare(request.repository_root, self.analyzer, **arguments),
+            self.prepare_command(request.repository_root, **arguments),
             **query,
         )

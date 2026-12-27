@@ -36,7 +36,6 @@ from otter_kr.operation_registry import (
     LineOriginsQuery,
     OperationContext,
     OperationRegistry,
-    OperationSpec,
     ResearchRequest,
     VariableClusterQuery,
     VariableOccurrenceQuery,
@@ -109,7 +108,7 @@ def _run_compact_duplicates(
         )
     return context.run(
         request.operation,
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer),
+        definition.prepare_command(request.repository_root),
         query_detail=query["detail"],
     )
 
@@ -120,7 +119,7 @@ def _run_bounded_catalog(
     arguments = definition.request_arguments(request)
     return context.bounded(
         request.operation,
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer, **arguments),
+        definition.prepare_command(request.repository_root, **arguments),
         **arguments,
     )
 
@@ -146,7 +145,7 @@ def _run_term_catalog(
             term_message,
             **query,
         )
-    command = RepositoryCommand.prepare(request.repository_root, definition.analyzer, term)
+    command = definition.prepare_command(request.repository_root, term)
     if echo_unused_query_fields:
         return context.query_run(command, term=term)
     return context.run(request.operation, command, term=term)
@@ -168,7 +167,7 @@ def _run_bounded_term_catalog(
         return context.reject(request.operation, request.repository_root, term_message)
     return context.bounded(
         request.operation,
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer, term, **arguments),
+        definition.prepare_command(request.repository_root, term, **arguments),
         term=term,
         **arguments,
     )
@@ -185,7 +184,7 @@ def _run_pair_catalog(
     admitted = query.arguments()
     return context.run(
         request.operation,
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer, **admitted),
+        definition.prepare_command(request.repository_root, **admitted),
         **admitted,
     )
 
@@ -213,11 +212,8 @@ def _run_bounded_path_catalog(
         return context.reject(request.operation, request.repository_root, str(error), **metadata)
     return context.run(
         request.operation,
-        RepositoryCommand.prepare(
-            request.repository_root,
-            definition.analyzer,
-            path=query.path,
-            **query.bounds.arguments(),
+        definition.prepare_command(
+            request.repository_root, path=query.path, **query.bounds.arguments()
         ),
         **metadata,
     )
@@ -234,9 +230,7 @@ def _run_path_list_catalog(
         return context.reject(request.operation, request.repository_root, str(error))
     return context.bounded(
         request.operation,
-        RepositoryCommand.prepare(
-            request.repository_root, definition.analyzer, paths=paths, **arguments
-        ),
+        definition.prepare_command(request.repository_root, paths=paths, **arguments),
         **arguments,
     )
 
@@ -254,7 +248,7 @@ def _run_line_origins_catalog(
         )
     return context.run(
         request.operation,
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer, query),
+        definition.prepare_command(request.repository_root, query),
         term=query.revision,
     )
 
@@ -271,9 +265,7 @@ def _run_lifecycle_catalog(
             request.operation, request.repository_root, str(error), term=request.term
         )
     history = query.history_arguments()
-    command = RepositoryCommand.prepare(
-        request.repository_root, definition.analyzer, query.carrier, **history
-    )
+    command = definition.prepare_command(request.repository_root, query.carrier, **history)
     if history:
         return context.bounded(request.operation, command, term=query.carrier, **history)
     return context.run(request.operation, command, term=query.carrier)
@@ -292,9 +284,7 @@ def _run_carrier_guards_catalog(
         )
     return context.run(
         request.operation,
-        RepositoryCommand.prepare(
-            request.repository_root, definition.analyzer, query.carrier, paths=query.paths
-        ),
+        definition.prepare_command(request.repository_root, query.carrier, paths=query.paths),
         term=query.carrier,
     )
 
@@ -338,7 +328,7 @@ def _run_variable_catalog(
         metadata.update(since_unix_time=query.since_unix_time, limit=query.limit)
     return context.run(
         request.operation,
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer, query),
+        definition.prepare_command(request.repository_root, query),
         **metadata,
     )
 
@@ -891,6 +881,30 @@ OPERATION_CATALOG = (
             echo_unused_query_fields=False,
         ),
     ),
+    OperationDefinition(
+        operation="python.neighborhood.behavioral",
+        title="Find a behavioral Python neighborhood",
+        description="Find the behavioral Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+        ),
+        analyzer=find_behavioral_neighborhood,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A seed is required for python.neighborhood.behavioral.",
+        ),
+        repository_factory=GitRepository,
+        value_error_policy=propagate_value_error,
+    ),
+    OperationDefinition(
+        operation="python.complexity",
+        title="Analyze Python complexity",
+        description="Measure cyclomatic complexity in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=analyze_python_complexity,
+        value_error_policy=propagate_value_error,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -911,16 +925,6 @@ OPERATION_REGISTRY = OperationRegistry(
                 history=GitCliHistory(),
             )
         ),
-        "python.neighborhood.behavioral": OperationSpec(
-            find_behavioral_neighborhood,
-            requires_term=True,
-            term_message="A seed is required for python.neighborhood.behavioral.",
-            repository_factory=GitRepository,
-            value_error_policy=propagate_value_error,
-        ),
-        "python.complexity": OperationSpec(
-            analyze_python_complexity, value_error_policy=propagate_value_error
-        ),
     },
     {
         definition.operation: definition
@@ -939,12 +943,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "python.complexity",
-        "python_complexity",
-        "Analyze Python complexity",
-        "Measure cyclomatic complexity in tracked Python files.",
-    ),
     _TypedToolDescriptor(
         "python.design_snapshot",
         "python_design_snapshot",
@@ -992,12 +990,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "git_distributions",
         "Inspect Git distributions",
         "Summarize the distribution of commits and changes in repository history.",
-    ),
-    _TypedToolDescriptor(
-        "python.neighborhood.behavioral",
-        "python_neighborhood_behavioral",
-        "Find a behavioral Python neighborhood",
-        "Find the behavioral Python neighborhood around a seed.",
     ),
 )
 
@@ -1272,10 +1264,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.graph_topology")
 
-    @read_only_tool(_typed_tool("python.complexity"))
-    def python_complexity(repository_root: str) -> dict:
-        """Measure cyclomatic complexity in tracked Python files."""
-        return research(repository_root, _typed_tool("python.complexity").operation)
+    register_catalog_tool("python.complexity")
 
     @read_only_tool(_typed_tool("python.design_snapshot"))
     def python_design_snapshot(
@@ -1458,12 +1447,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.neighborhood.historical")
 
-    @read_only_tool(_typed_tool("python.neighborhood.behavioral"))
-    def python_neighborhood_behavioral(repository_root: str, seed: str) -> dict:
-        """Find the behavioral Python neighborhood around a seed."""
-        return research(
-            repository_root, _typed_tool("python.neighborhood.behavioral").operation, term=seed
-        )
+    register_catalog_tool("python.neighborhood.behavioral")
 
     register_catalog_tool("python.seed_evidence")
 

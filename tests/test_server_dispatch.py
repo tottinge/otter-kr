@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -7,12 +8,11 @@ from otter_kr.git_files import GitFileSourceError, InvalidGitRepository
 from otter_kr.operation_registry import (
     OperationContext,
     OperationRegistry,
-    OperationSpec,
     ResearchRequest,
 )
 from otter_kr.python_behavioral_neighborhood import InvalidBehavioralSeed
 from otter_kr.repository_command import RepositoryCommand, propagate_value_error
-from otter_kr.server import _run_bounded, _run_operation, dispatch_research
+from otter_kr.server import OPERATION_REGISTRY, _run_bounded, _run_operation, dispatch_research
 
 
 def test_dispatch_research_admits_a_registry_entry_without_dispatcher_changes() -> None:
@@ -29,7 +29,10 @@ def test_dispatch_research_admits_a_registry_entry_without_dispatcher_changes() 
         reject=run,
         unimplemented=run,
     )
-    registry = OperationRegistry({"python.example": OperationSpec(analyzer)})
+    definition = replace(
+        OPERATION_REGISTRY.find("python.inventory"), operation="python.example", analyzer=analyzer
+    )
+    registry = OperationRegistry({"python.example": definition})
 
     result = dispatch_research(ResearchRequest.create("/repo", "python.example"), registry, context)
 

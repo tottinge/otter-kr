@@ -13,7 +13,6 @@ from otter_kr.operation_registry import (
     LineOriginsQuery,
     OperationContext,
     OperationRegistry,
-    OperationSpec,
     ResearchRequest,
     VariableClusterQuery,
     VariableOccurrenceQuery,
@@ -38,15 +37,15 @@ def execution_context(
 
 
 def test_registry_finds_an_admitted_operation() -> None:
-    analyzer = object()
-    registry = OperationRegistry({"python.example": OperationSpec(analyzer)})
+    definition = replace(OPERATION_REGISTRY.find("python.inventory"), operation="python.example")
+    registry = OperationRegistry({"python.example": definition})
 
-    assert registry.find("python.example") == OperationSpec(analyzer)
+    assert registry.find("python.example") is definition
 
 
 def test_registry_combines_independently_owned_operation_sets() -> None:
-    first = OperationSpec(object())
-    second = OperationSpec(object())
+    first = OPERATION_REGISTRY.find("python.inventory")
+    second = OPERATION_REGISTRY.find("python.imports")
 
     registry = OperationRegistry({"python.first": first}, {"python.second": second})
 
@@ -56,7 +55,7 @@ def test_registry_combines_independently_owned_operation_sets() -> None:
 
 
 def test_registry_rejects_an_operation_owned_by_two_registration_sets() -> None:
-    specification = OperationSpec(object())
+    specification = OPERATION_REGISTRY.find("python.inventory")
 
     with pytest.raises(ValueError, match="Duplicate operation registrations: python.example"):
         OperationRegistry({"python.example": specification}, {"python.example": specification})
@@ -313,7 +312,7 @@ def test_variable_cluster_operation_spec_owns_both_query_forms() -> None:
     )
 
 
-def test_operation_spec_owns_term_and_envelope_policy() -> None:
+def test_registered_term_owns_its_envelope_policy() -> None:
     calls = []
 
     def analyzer(repository, term):
@@ -323,7 +322,8 @@ def test_operation_spec_owns_term_and_envelope_policy() -> None:
         calls.append((command.execute(), metadata))
         return "ran"
 
-    result = OperationSpec(analyzer, requires_term=True, term_message="term required").execute(
+    definition = replace(OPERATION_REGISTRY.find("python.names"), analyzer=analyzer)
+    result = definition.execute(
         ResearchRequest.create(
             "/repo",
             "python.names",
@@ -339,7 +339,7 @@ def test_operation_spec_owns_term_and_envelope_policy() -> None:
     assert calls == [((Path("/repo"), "count"), {"term": "count"})]
 
 
-def test_operation_spec_rejects_missing_term_using_its_envelope_policy() -> None:
+def test_registered_term_rejects_missing_selector_with_validation_fields() -> None:
     def run(*args, **kwargs):
         raise AssertionError("Execution must follow term admission.")
 
@@ -356,11 +356,11 @@ def test_operation_spec_rejects_missing_term_using_its_envelope_policy() -> None
     )
     context = execution_context(run, reject=reject)
 
-    spec = OperationSpec(object(), requires_term=True)
+    spec = OPERATION_REGISTRY.find("python.names")
     assert spec.execute(request, context) == (
         "python.names",
         "/repo",
-        "A term is required.",
+        "A term is required for python.names.",
         {"since_unix_time": 1, "limit": 2, "left_path": "src/a.py", "detail": "compact"},
     )
 
