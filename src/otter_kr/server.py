@@ -125,6 +125,31 @@ def _run_bounded_catalog(
     )
 
 
+def _run_term_catalog(
+    definition: OperationDefinition,
+    request: ResearchRequest,
+    context: OperationContext,
+    *,
+    term_message: str,
+) -> object:
+    term = next(
+        value
+        for parameter, value in definition.request_values(request)
+        if parameter.compatibility_key == "term"
+    )
+    if term is None:
+        return context.reject(
+            request.operation,
+            request.repository_root,
+            term_message,
+            **request.validation_query(),
+        )
+    return context.query_run(
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer, term),
+        term=term,
+    )
+
+
 def _run_bounded_term_catalog(
     definition: OperationDefinition,
     request: ResearchRequest,
@@ -708,6 +733,90 @@ OPERATION_CATALOG = (
         ),
         compatibility_execution=_run_bounded_catalog,
     ),
+    OperationDefinition(
+        operation="python.names",
+        title="Find Python names",
+        description="Find definitions and uses of a Python symbol in a repository.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("term", str),
+        ),
+        analyzer=find_names,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A term is required for python.names.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.external_field_rules",
+        title="Find external field rules",
+        description="Find external field rules for a Python carrier.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+        ),
+        analyzer=find_external_field_rules,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A carrier name is required for python.external_field_rules.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.neighborhood.structural",
+        title="Find a structural Python neighborhood",
+        description="Find the structural Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+        ),
+        analyzer=find_structural_neighborhood,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A seed is required for python.neighborhood.structural.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.seed_evidence",
+        title="Find Python seed evidence",
+        description="Find evidence related to a Python seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+        ),
+        analyzer=project_python_neighborhood,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A seed is required for python.seed_evidence.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.discriminations",
+        title="Find Python discriminations",
+        description="Find type discriminations for a Python term.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("term", str),
+        ),
+        analyzer=find_type_discriminations,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A term is required for python.discriminations.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.tests",
+        title="Find Python tests",
+        description="Find tests related to a Python symbol.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("term", str),
+        ),
+        analyzer=find_tests_for_symbol,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A term is required for python.tests.",
+        ),
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -740,19 +849,6 @@ OPERATION_REGISTRY = OperationRegistry(
                 history=GitCliHistory(),
             )
         ),
-        "python.external_field_rules": OperationSpec(
-            find_external_field_rules,
-            requires_term=True,
-            term_message="A carrier name is required for python.external_field_rules.",
-        ),
-        "python.names": OperationSpec(
-            find_names, requires_term=True, term_message="A term is required for python.names."
-        ),
-        "python.neighborhood.structural": OperationSpec(
-            find_structural_neighborhood,
-            requires_term=True,
-            term_message="A seed is required for python.neighborhood.structural.",
-        ),
         "python.neighborhood.behavioral": OperationSpec(
             find_behavioral_neighborhood,
             requires_term=True,
@@ -760,22 +856,7 @@ OPERATION_REGISTRY = OperationRegistry(
             repository_factory=GitRepository,
             value_error_policy=propagate_value_error,
         ),
-        "python.seed_evidence": OperationSpec(
-            project_python_neighborhood,
-            requires_term=True,
-            term_message="A seed is required for python.seed_evidence.",
-        ),
         "python.graph_topology": OperationSpec(build_python_import_graph),
-        "python.discriminations": OperationSpec(
-            find_type_discriminations,
-            requires_term=True,
-            term_message="A term is required for python.discriminations.",
-        ),
-        "python.tests": OperationSpec(
-            find_tests_for_symbol,
-            requires_term=True,
-            term_message="A term is required for python.tests.",
-        ),
         "python.imports": OperationSpec(import_python),
         "python.complexity": OperationSpec(
             analyze_python_complexity, value_error_policy=propagate_value_error
@@ -802,12 +883,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "python.names",
-        "python_names",
-        "Find Python names",
-        "Find definitions and uses of a Python symbol in a repository.",
-    ),
     _TypedToolDescriptor(
         "python.imports",
         "python_imports",
@@ -908,40 +983,10 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Collect changed hunks for a commit topic.",
     ),
     _TypedToolDescriptor(
-        "python.external_field_rules",
-        "python_external_field_rules",
-        "Find external field rules",
-        "Find external field rules for a Python carrier.",
-    ),
-    _TypedToolDescriptor(
-        "python.neighborhood.structural",
-        "python_neighborhood_structural",
-        "Find a structural Python neighborhood",
-        "Find the structural Python neighborhood around a seed.",
-    ),
-    _TypedToolDescriptor(
         "python.neighborhood.behavioral",
         "python_neighborhood_behavioral",
         "Find a behavioral Python neighborhood",
         "Find the behavioral Python neighborhood around a seed.",
-    ),
-    _TypedToolDescriptor(
-        "python.seed_evidence",
-        "python_seed_evidence",
-        "Find Python seed evidence",
-        "Find evidence related to a Python seed.",
-    ),
-    _TypedToolDescriptor(
-        "python.discriminations",
-        "python_discriminations",
-        "Find Python discriminations",
-        "Find type discriminations for a Python term.",
-    ),
-    _TypedToolDescriptor(
-        "python.tests",
-        "python_tests",
-        "Find Python tests",
-        "Find tests related to a Python symbol.",
     ),
 )
 
@@ -1208,10 +1253,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("git.line_origins")
 
-    @read_only_tool(_typed_tool("python.names"))
-    def python_names(repository_root: str, term: str) -> dict:
-        """Find definitions and uses of a Python symbol in a repository."""
-        return research(repository_root, _typed_tool("python.names").operation, term=term)
+    register_catalog_tool("python.names")
 
     register_catalog_tool("git.cochange.pair")
 
@@ -1419,23 +1461,13 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.carrier_guards")
 
-    @read_only_tool(_typed_tool("python.external_field_rules"))
-    def python_external_field_rules(repository_root: str, carrier: str) -> dict:
-        """Find external field rules for a Python carrier."""
-        return research(
-            repository_root, _typed_tool("python.external_field_rules").operation, term=carrier
-        )
+    register_catalog_tool("python.external_field_rules")
 
     register_catalog_tool("python.external_field_rules.history")
 
     register_catalog_tool("python.neighborhood")
 
-    @read_only_tool(_typed_tool("python.neighborhood.structural"))
-    def python_neighborhood_structural(repository_root: str, seed: str) -> dict:
-        """Find the structural Python neighborhood around a seed."""
-        return research(
-            repository_root, _typed_tool("python.neighborhood.structural").operation, term=seed
-        )
+    register_catalog_tool("python.neighborhood.structural")
 
     register_catalog_tool("python.neighborhood.historical")
 
@@ -1446,20 +1478,11 @@ def create_server() -> FastMCP:
             repository_root, _typed_tool("python.neighborhood.behavioral").operation, term=seed
         )
 
-    @read_only_tool(_typed_tool("python.seed_evidence"))
-    def python_seed_evidence(repository_root: str, seed: str) -> dict:
-        """Find evidence related to a Python seed."""
-        return research(repository_root, _typed_tool("python.seed_evidence").operation, term=seed)
+    register_catalog_tool("python.seed_evidence")
 
-    @read_only_tool(_typed_tool("python.discriminations"))
-    def python_discriminations(repository_root: str, term: str) -> dict:
-        """Find type discriminations for a Python term."""
-        return research(repository_root, _typed_tool("python.discriminations").operation, term=term)
+    register_catalog_tool("python.discriminations")
 
-    @read_only_tool(_typed_tool("python.tests"))
-    def python_tests(repository_root: str, term: str) -> dict:
-        """Find tests related to a Python symbol."""
-        return research(repository_root, _typed_tool("python.tests").operation, term=term)
+    register_catalog_tool("python.tests")
 
     register_catalog_tool("python.duplicates.compact")
 
