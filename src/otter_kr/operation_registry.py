@@ -347,37 +347,15 @@ class BoundedOperationSpec:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class ReviewPacketFilesOperationSpec:
-    analyzer: object
-    max_paths: int = 8
-
-    def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        paths = request.paths
-        if not paths or len(paths) > self.max_paths:
-            return context.reject(
-                request.operation,
-                request.repository_root,
-                f"paths must contain 1 to {self.max_paths} repository-relative files.",
-            )
-        if not all(_is_repository_relative_file_path(path) for path in paths):
-            return context.reject(
-                request.operation,
-                request.repository_root,
-                "paths must be repository-relative without '..'.",
-            )
-        return context.bounded(
-            request.operation,
-            RepositoryCommand.prepare(
-                request.repository_root,
-                self.analyzer,
-                paths=paths,
-                since_unix_time=request.since_unix_time,
-                limit=request.limit,
-            ),
-            since_unix_time=request.since_unix_time,
-            limit=request.limit,
+def validate_review_packet_paths(value: object, parameter: str, _operation: str) -> object:
+    max_paths = 8
+    if not value or len(value) > max_paths:
+        raise InvalidOperationQuery(
+            f"{parameter} must contain 1 to {max_paths} repository-relative files."
         )
+    if not all(_is_repository_relative_file_path(path) for path in value):
+        raise InvalidOperationQuery(f"{parameter} must be repository-relative without '..'.")
+    return value
 
 
 @dataclass(frozen=True, slots=True)

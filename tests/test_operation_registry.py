@@ -20,7 +20,6 @@ from otter_kr.operation_registry import (
     OperationRegistry,
     OperationSpec,
     ResearchRequest,
-    ReviewPacketFilesOperationSpec,
     VariableClusterOperationSpec,
     VariableClusterQuery,
     VariableOccurrenceQuery,
@@ -510,9 +509,10 @@ def admit_file_path(request):
         query = ResearchRequest.create(
             "/repo", "git.review_packet.files", paths=[path], since_unix_time=1, limit=2
         )
-        return ReviewPacketFilesOperationSpec(analyzer).execute(
-            query, execution_context(execute, reject=reject)
+        specification = replace(
+            OPERATION_REGISTRY.find("git.review_packet.files"), analyzer=analyzer
         )
+        return specification.execute(query, execution_context(execute, reject=reject))
 
     return admit
 

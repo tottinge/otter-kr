@@ -38,9 +38,9 @@ from otter_kr.operation_registry import (
     OperationRegistry,
     OperationSpec,
     ResearchRequest,
-    ReviewPacketFilesOperationSpec,
     VariableClusterOperationSpec,
     validate_compact_detail,
+    validate_review_packet_paths,
 )
 from otter_kr.python_behavioral_neighborhood import (
     InvalidBehavioralSeed,
@@ -140,6 +140,24 @@ def _run_pair_catalog(
     )
 
 
+def _run_path_list_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    arguments = definition.request_arguments(request)
+    parameter = next(item for item in definition.parameters if item.compatibility_key == "paths")
+    try:
+        paths = parameter.admit(arguments.pop(parameter.name), definition.operation)
+    except InvalidOperationQuery as error:
+        return context.reject(request.operation, request.repository_root, str(error))
+    return context.bounded(
+        request.operation,
+        RepositoryCommand.prepare(
+            request.repository_root, definition.analyzer, paths=paths, **arguments
+        ),
+        **arguments,
+    )
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -220,6 +238,19 @@ OPERATION_CATALOG = (
         ),
         compatibility_execution=_run_pair_catalog,
     ),
+    OperationDefinition(
+        operation="git.review_packet.files",
+        title="Build a multi-file review packet",
+        description="Build a bounded review packet focused on repository-relative files.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("paths", list[str], validator=validate_review_packet_paths),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=collect_review_packet,
+        compatibility_execution=_run_path_list_catalog,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -259,7 +290,6 @@ OPERATION_REGISTRY = OperationRegistry(
             term_message="A Python file path is required for git.review_packet.file.",
             path_message="path must be a repository-relative path without '..'.",
         ),
-        "git.review_packet.files": ReviewPacketFilesOperationSpec(collect_review_packet),
         "git.review_packet.revision": BoundedTermOperationSpec(
             lambda repository, tip_sha, *, since_unix_time, limit: collect_review_packet(
                 repository,
@@ -586,12 +616,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "git_review_packet_file",
         "Build a file review packet",
         "Build a bounded review packet focused on one repository-relative file.",
-    ),
-    _TypedToolDescriptor(
-        "git.review_packet.files",
-        "git_review_packet_files",
-        "Build a multi-file review packet",
-        "Build a bounded review packet focused on repository-relative files.",
     ),
     _TypedToolDescriptor(
         "git.review_packet.revision",
@@ -1229,18 +1253,7 @@ def create_server() -> FastMCP:
             limit=limit,
         )
 
-    @read_only_tool(_typed_tool("git.review_packet.files"))
-    def git_review_packet_files(
-        repository_root: str, paths: list[str], since_unix_time: int, limit: int
-    ) -> dict:
-        """Build a bounded review packet focused on repository-relative files."""
-        return research(
-            repository_root,
-            _typed_tool("git.review_packet.files").operation,
-            paths=paths,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.review_packet.files")
 
     @read_only_tool(_typed_tool("git.review_packet.revision"))
     def git_review_packet_revision(
