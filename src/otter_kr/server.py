@@ -110,6 +110,17 @@ def _measure_structure(definition: OperationDefinition, _research, **query) -> d
     )
 
 
+def _profile_function_target(definition: OperationDefinition, _research, **query) -> dict:
+    response = ResponseContext(definition.operation, query)
+    try:
+        target = FunctionTarget(query["path"], query["qualified_name"])
+    except ValueError as error:
+        return response.reject("invalid_query", str(error))
+    return _execute_operation(
+        definition.prepare_command(query["repository_root"], target), response
+    )
+
+
 def _run_compact_duplicates(
     definition: OperationDefinition, request: ResearchRequest, context: OperationContext
 ) -> object:
@@ -930,6 +941,21 @@ OPERATION_CATALOG = (
         typed_invocation=_measure_structure,
         compatibility=False,
     ),
+    OperationDefinition(
+        operation="python.function_profile",
+        title="Profile an exact Python function",
+        description=(
+            "Combine complexity and primitive density for one tracked Python function or method."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str),
+            OperationParameter("qualified_name", str),
+        ),
+        analyzer=profile_python_function,
+        typed_invocation=_profile_function_target,
+        compatibility=False,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -979,12 +1005,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_design_snapshots",
         "Snapshot selected Python functions",
         "Snapshot 1–16 exact functions from working-tree bytes or one resolved Git commit.",
-    ),
-    _TypedToolDescriptor(
-        "python.function_profile",
-        "python_function_profile",
-        "Profile an exact Python function",
-        "Combine complexity and primitive density for one tracked Python function or method.",
     ),
     _TypedToolDescriptor(
         "python.function_profiles",
@@ -1331,19 +1351,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.compare_design_snapshots")
 
-    @read_only_tool(_typed_tool("python.function_profile"))
-    def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:
-        """Profile one function by its repository-relative path and qualified name."""
-        operation = _typed_tool("python.function_profile").operation
-        query = {"repository_root": repository_root, "path": path, "qualified_name": qualified_name}
-        try:
-            target = FunctionTarget(path, qualified_name)
-        except ValueError as error:
-            return ResponseContext(operation, query).reject("invalid_query", str(error))
-        return _execute_operation(
-            RepositoryCommand.prepare(repository_root, profile_python_function, target),
-            ResponseContext(operation, query),
-        )
+    register_catalog_tool("python.function_profile")
 
     @read_only_tool(_typed_tool("python.function_profiles"))
     def python_function_profiles(
