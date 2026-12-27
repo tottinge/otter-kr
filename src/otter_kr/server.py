@@ -648,6 +648,66 @@ OPERATION_CATALOG = (
             term_message="A seed is required for python.neighborhood.historical.",
         ),
     ),
+    OperationDefinition(
+        operation="python.representation_inventory",
+        title="Inventory Python representations",
+        description="Inventory bounded representation evidence in a Python repository.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=collect_representation_inventory,
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.review_packet",
+        title="Build a Git review packet",
+        description="Build a bounded review packet for a repository.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=collect_review_packet,
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.hotspots",
+        title="Inspect Git hotspots",
+        description=(
+            "Identify Git hotspots: repository files with concentrated historical change activity."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_git_hotspots(
+            repository,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.cochange",
+        title="Inspect Git co-change",
+        description="Find bounded co-change relationships among repository files.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_global_cochange(
+            repository,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -664,10 +724,6 @@ OPERATION_REGISTRY = OperationRegistry(
             term_message="A commit reference is required for git.topic_hunks.",
             echo_unused_query_fields=False,
         ),
-        "python.representation_inventory": BoundedOperationSpec(
-            collect_representation_inventory,
-        ),
-        "git.review_packet": BoundedOperationSpec(collect_review_packet),
         "git.snapshot": BoundedOperationSpec(
             lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
                 repository,
@@ -682,22 +738,6 @@ OPERATION_REGISTRY = OperationRegistry(
                 since_unix_time=since_unix_time,
                 limit=limit,
                 history=GitCliHistory(),
-            )
-        ),
-        "git.hotspots": BoundedOperationSpec(
-            lambda repository, *, since_unix_time, limit: collect_git_hotspots(
-                repository,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                changes=GitCliHistory(),
-            )
-        ),
-        "git.cochange": BoundedOperationSpec(
-            lambda repository, *, since_unix_time, limit: collect_global_cochange(
-                repository,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                changes=GitCliHistory(),
             )
         ),
         "python.external_field_rules": OperationSpec(
@@ -859,18 +899,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Summarize the distribution of commits and changes in repository history.",
     ),
     _TypedToolDescriptor(
-        "git.hotspots",
-        "git_hotspots",
-        "Inspect Git hotspots",
-        "Identify Git hotspots: repository files with concentrated historical change activity.",
-    ),
-    _TypedToolDescriptor(
-        "git.cochange",
-        "git_cochange",
-        "Inspect Git co-change",
-        "Find bounded co-change relationships among repository files.",
-    ),
-    _TypedToolDescriptor(
         "git.topic", "git_topic", "Describe a Git topic", "Describe a commit topic."
     ),
     _TypedToolDescriptor(
@@ -878,18 +906,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "git_topic_hunks",
         "Inspect topic hunks",
         "Collect changed hunks for a commit topic.",
-    ),
-    _TypedToolDescriptor(
-        "python.representation_inventory",
-        "python_representation_inventory",
-        "Inventory Python representations",
-        "Inventory bounded representation evidence in a Python repository.",
-    ),
-    _TypedToolDescriptor(
-        "git.review_packet",
-        "git_review_packet",
-        "Build a Git review packet",
-        "Build a bounded review packet for a repository.",
     ),
     _TypedToolDescriptor(
         "python.external_field_rules",
@@ -1363,25 +1379,9 @@ def create_server() -> FastMCP:
         """Summarize the distribution of commits and changes in repository history."""
         return research(repository_root, _typed_tool("git.distributions").operation)
 
-    @read_only_tool(_typed_tool("git.hotspots"))
-    def git_hotspots(repository_root: str, since_unix_time: int, limit: int) -> dict:
-        """Identify Git hotspots: repository files with concentrated historical change activity."""
-        return research(
-            repository_root,
-            _typed_tool("git.hotspots").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.hotspots")
 
-    @read_only_tool(_typed_tool("git.cochange"))
-    def git_cochange(repository_root: str, since_unix_time: int, limit: int) -> dict:
-        """Find bounded co-change relationships among repository files."""
-        return research(
-            repository_root,
-            _typed_tool("git.cochange").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.cochange")
 
     @read_only_tool(_typed_tool("git.topic"))
     def git_topic(repository_root: str, commit: str) -> dict:
@@ -1399,27 +1399,9 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.term_change_evidence")
 
-    @read_only_tool(_typed_tool("python.representation_inventory"))
-    def python_representation_inventory(
-        repository_root: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Inventory bounded representation evidence in a Python repository."""
-        return research(
-            repository_root,
-            _typed_tool("python.representation_inventory").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("python.representation_inventory")
 
-    @read_only_tool(_typed_tool("git.review_packet"))
-    def git_review_packet(repository_root: str, since_unix_time: int, limit: int) -> dict:
-        """Build a bounded review packet for a repository."""
-        return research(
-            repository_root,
-            _typed_tool("git.review_packet").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.review_packet")
 
     register_catalog_tool("git.review_packet.file")
 

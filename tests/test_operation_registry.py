@@ -409,14 +409,8 @@ def test_carrier_guards_query_develops_its_path_boundary() -> None:
 def test_registry_admits_bounded_topic_operations() -> None:
     assert OPERATION_REGISTRY.find("git.topic") is not None
     assert OPERATION_REGISTRY.find("git.topic_hunks") is not None
-    assert isinstance(
-        OPERATION_REGISTRY.find("python.representation_inventory"), BoundedOperationSpec
-    )
-    assert isinstance(OPERATION_REGISTRY.find("git.review_packet"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.snapshot"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.distributions"), BoundedOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.hotspots"), BoundedOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.cochange"), BoundedOperationSpec)
 
 
 @pytest.mark.parametrize(
