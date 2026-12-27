@@ -501,3 +501,87 @@ def test_one_unusable_target_rejects_the_whole_comparison(
     assert result["status"] == "rejected"
     assert result["error"]["code"] == expected_code
     assert "data" not in result
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error_type"),
+    [
+        ({}, "missing_argument"),
+        ({"before": {}}, "missing_argument"),
+        ({"after": {}}, "missing_argument"),
+        ({"before": None, "after": {}}, "dict_type"),
+        ({"before": {}, "after": []}, "dict_type"),
+        ({"before": 1, "after": {}}, "dict_type"),
+        ({"before": {}, "after": {}, "repository_root": "/unused"}, "unexpected_keyword_argument"),
+    ],
+)
+def test_comparison_rejects_transport_arguments_before_reading_reports(
+    arguments, error_type, monkeypatch
+):
+    def unexpected_read(*args, **kwargs):
+        pytest.fail("An invalid transport request reached report comparison.")
+
+    monkeypatch.setattr("otter_kr.python_snapshot_comparison._read_report", unexpected_read)
+
+    async def invoke():
+        async with Client(create_server()) as client:
+            return await client.call_tool(
+                "python_compare_design_snapshots", arguments, raise_on_error=False
+            )
+
+    result = asyncio.run(invoke())
+
+    assert result.is_error
+    assert result.structured_content is None
+    assert f"type={error_type}" in result.content[0].text
+    assert "call[python_compare_design_snapshots]" in result.content[0].text
+
+
+def test_comparison_remains_typed_only():
+    async def inspect_and_call():
+        async with Client(create_server()) as client:
+            tools = {tool.name: tool for tool in await client.list_tools()}
+            result = await client.call_tool(
+                "research",
+                {"repository_root": "/unused", "operation": "python.compare_design_snapshots"},
+            )
+            return tools["research"], result.data
+
+    tool, result = asyncio.run(inspect_and_call())
+
+    assert (
+        "python.compare_design_snapshots" not in tool.inputSchema["properties"]["operation"]["enum"]
+    )
+    assert result["status"] == "rejected"
+    assert result["error"]["code"] == "not_implemented"
+    assert result["query"] == {"repository_root": "/unused"}
+    assert (
+        "python.compare_design_snapshots" not in result["error"]["correction"]["valid_operations"]
+    )
+
+
+def test_successful_comparison_transport_stays_offline(captured_report, monkeypatch):
+    def unexpected_repository_execution(*args, **kwargs):
+        pytest.fail("Supplied-report comparison attempted repository execution.")
+
+    monkeypatch.setattr("otter_kr.repository_command._invoke", unexpected_repository_execution)
+
+    async def invoke():
+        async with Client(create_server()) as client:
+            return (
+                await client.call_tool(
+                    "python_compare_design_snapshots",
+                    {"before": captured_report, "after": captured_report},
+                )
+            ).data
+
+    result = asyncio.run(invoke())
+
+    assert result["status"] == "ok"
+    assert result["operation"] == "python.compare_design_snapshots"
+    assert result["query"] == {}
+    assert result["data"]["comparisons"][0]["delta"] == {
+        "operands": 0,
+        "operations": 0,
+        "paths": 0,
+    }

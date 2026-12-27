@@ -88,6 +88,16 @@ from otter_kr.response_context import ResponseContext
 from otter_kr.review_packet import collect_review_packet
 from otter_kr.seed_evidence import project_python_neighborhood
 
+
+def _compare_supplied_reports(definition: OperationDefinition, _research, **reports) -> dict:
+    response = ResponseContext(definition.operation, {})
+    try:
+        data = definition.analyzer(**reports)
+    except SnapshotComparisonError as error:
+        return response.reject(**error.to_dict())
+    return response.success(data)
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -95,6 +105,20 @@ OPERATION_CATALOG = (
         description="List tracked Python files and report parse health for a repository.",
         parameters=(Parameter("repository_root", Parameter.POSITIONAL_OR_KEYWORD, annotation=str),),
         analyzer=inventory_python,
+    ),
+    OperationDefinition(
+        operation="python.compare_design_snapshots",
+        title="Compare captured design-state reports",
+        description=(
+            "Compare structural counts for a complete, matching scope in captured batch reports."
+        ),
+        parameters=(
+            Parameter("before", Parameter.POSITIONAL_OR_KEYWORD, annotation=dict),
+            Parameter("after", Parameter.POSITIONAL_OR_KEYWORD, annotation=dict),
+        ),
+        analyzer=compare_design_snapshots,
+        typed_invocation=_compare_supplied_reports,
+        compatibility=False,
     ),
 )
 
@@ -316,7 +340,11 @@ OPERATION_REGISTRY = OperationRegistry(
         "python.duplicates": OperationSpec(find_duplicate_helpers),
         "python.duplicates.compact": CompactDuplicateOperationSpec(compact_duplicate_helpers),
     },
-    {definition.operation: definition for definition in OPERATION_CATALOG},
+    {
+        definition.operation: definition
+        for definition in OPERATION_CATALOG
+        if definition.compatibility
+    },
 )
 
 
@@ -382,12 +410,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_design_snapshots",
         "Snapshot selected Python functions",
         "Snapshot 1–16 exact functions from working-tree bytes or one resolved Git commit.",
-    ),
-    _TypedToolDescriptor(
-        "python.compare_design_snapshots",
-        "python_compare_design_snapshots",
-        "Compare captured design-state reports",
-        "Compare structural counts for a complete, matching scope in captured batch reports.",
     ),
     _TypedToolDescriptor(
         "python.function_profile",
@@ -872,8 +894,12 @@ def create_server() -> FastMCP:
             ),
         )
 
-    for definition in OPERATION_CATALOG:
+    def register_catalog_tool(operation: str) -> None:
+        # Keep discovery order stable while catalog and handwritten tools coexist.
+        definition = next(item for item in OPERATION_CATALOG if item.operation == operation)
         definition.register(server, research)
+
+    register_catalog_tool("python.inventory")
 
     @read_only_tool(_typed_tool("git.history"))
     def git_history(repository_root: str, since_unix_time: int, limit: int) -> dict:
@@ -983,15 +1009,7 @@ def create_server() -> FastMCP:
             return ResponseContext(operation, query).reject("invalid_query", str(error))
         return _run_snapshot(operation, repository_root, state.snapshot_functions, selection, query)
 
-    @read_only_tool(_typed_tool("python.compare_design_snapshots"))
-    def python_compare_design_snapshots(before: dict, after: dict) -> dict:
-        """Compare complete matching target sets from captured Python scopes."""
-        operation = _typed_tool("python.compare_design_snapshots").operation
-        try:
-            data = compare_design_snapshots(before, after)
-        except SnapshotComparisonError as error:
-            return ResponseContext(operation, {}).reject(**error.to_dict())
-        return ResponseContext(operation, {}).success(data)
+    register_catalog_tool("python.compare_design_snapshots")
 
     @read_only_tool(_typed_tool("python.function_profile"))
     def python_function_profile(repository_root: str, path: str, qualified_name: str) -> dict:

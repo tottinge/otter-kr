@@ -11,6 +11,12 @@ from otter_kr.operation_registry import OperationContext, ResearchRequest
 from otter_kr.repository_command import RepositoryCommand
 
 
+def _invoke_research(
+    definition: "OperationDefinition", research: Callable[..., dict], **arguments
+) -> dict:
+    return research(operation=definition.operation, **arguments)
+
+
 @dataclass(frozen=True, slots=True)
 class OperationDefinition:
     operation: str
@@ -18,6 +24,8 @@ class OperationDefinition:
     description: str
     parameters: tuple[Parameter, ...]
     analyzer: Callable[..., object]
+    typed_invocation: Callable[..., dict] = _invoke_research
+    compatibility: bool = True
 
     @property
     def name(self) -> str:
@@ -27,7 +35,7 @@ class OperationDefinition:
         """Derive the callable contract while retaining FastMCP's native validation."""
 
         def invoke(**arguments) -> dict:
-            return research(operation=self.operation, **arguments)
+            return self.typed_invocation(self, research, **arguments)
 
         invoke.__name__ = self.name
         invoke.__signature__ = Signature(self.parameters, return_annotation=dict)
