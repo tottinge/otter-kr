@@ -356,16 +356,13 @@ def test_operation_spec_rejects_missing_term_using_its_envelope_policy() -> None
     )
     context = execution_context(run, reject=reject)
 
-    for echo in (True, False):
-        spec = OperationSpec(object(), requires_term=True, echo_unused_query_fields=echo)
-        assert spec.execute(request, context) == (
-            "python.names",
-            "/repo",
-            "A term is required.",
-            {"since_unix_time": 1, "limit": 2, "left_path": "src/a.py", "detail": "compact"}
-            if echo
-            else {},
-        )
+    spec = OperationSpec(object(), requires_term=True)
+    assert spec.execute(request, context) == (
+        "python.names",
+        "/repo",
+        "A term is required.",
+        {"since_unix_time": 1, "limit": 2, "left_path": "src/a.py", "detail": "compact"},
+    )
 
 
 def test_line_origins_query_develops_its_validation_boundary() -> None:

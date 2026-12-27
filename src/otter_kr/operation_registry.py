@@ -281,18 +281,16 @@ class OperationSpec:
     requires_term: bool = False
     term_message: str | None = None
     value_error_policy: Callable[[ValueError], ValueError] = reject_repository_error
-    echo_unused_query_fields: bool = True
     repository_factory: Callable[[Path], object] = Path
 
     def execute(self, request: ResearchRequest, context: OperationContext) -> object:
         """Admit a simple operation, then prepare its complete execution contract."""
         if self.requires_term and request.term is None:
-            query = request.validation_query() if self.echo_unused_query_fields else {}
             return context.reject(
                 request.operation,
                 request.repository_root,
                 self.term_message or "A term is required.",
-                **query,
+                **request.validation_query(),
             )
         args = (request.term,) if self.requires_term else ()
         command = RepositoryCommand.prepare(
@@ -303,9 +301,7 @@ class OperationSpec:
             value_error_policy=self.value_error_policy,
         )
         metadata = {"term": request.term if self.requires_term else None}
-        if self.echo_unused_query_fields:
-            return context.query_run(command, **metadata)
-        return context.run(request.operation, command, **metadata)
+        return context.query_run(command, **metadata)
 
 
 def validate_compact_detail(value: object, parameter: str, operation: str) -> object:

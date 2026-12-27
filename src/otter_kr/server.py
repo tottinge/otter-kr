@@ -131,6 +131,7 @@ def _run_term_catalog(
     context: OperationContext,
     *,
     term_message: str,
+    echo_unused_query_fields: bool = True,
 ) -> object:
     term = next(
         value
@@ -138,16 +139,17 @@ def _run_term_catalog(
         if parameter.compatibility_key == "term"
     )
     if term is None:
+        query = request.validation_query() if echo_unused_query_fields else {}
         return context.reject(
             request.operation,
             request.repository_root,
             term_message,
-            **request.validation_query(),
+            **query,
         )
-    return context.query_run(
-        RepositoryCommand.prepare(request.repository_root, definition.analyzer, term),
-        term=term,
-    )
+    command = RepositoryCommand.prepare(request.repository_root, definition.analyzer, term)
+    if echo_unused_query_fields:
+        return context.query_run(command, term=term)
+    return context.run(request.operation, command, term=term)
 
 
 def _run_bounded_term_catalog(
@@ -859,22 +861,40 @@ OPERATION_CATALOG = (
         parameters=(OperationParameter("repository_root", str),),
         analyzer=find_duplicate_helpers,
     ),
+    OperationDefinition(
+        operation="git.topic",
+        title="Describe a Git topic",
+        description="Describe a commit topic.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("commit", str, compatibility_name="term"),
+        ),
+        analyzer=describe_topic_commit,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A commit reference is required for git.topic.",
+            echo_unused_query_fields=False,
+        ),
+    ),
+    OperationDefinition(
+        operation="git.topic_hunks",
+        title="Inspect topic hunks",
+        description="Collect changed hunks for a commit topic.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("commit", str, compatibility_name="term"),
+        ),
+        analyzer=collect_topic_hunks,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A commit reference is required for git.topic_hunks.",
+            echo_unused_query_fields=False,
+        ),
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
     {
-        "git.topic": OperationSpec(
-            describe_topic_commit,
-            requires_term=True,
-            term_message="A commit reference is required for git.topic.",
-            echo_unused_query_fields=False,
-        ),
-        "git.topic_hunks": OperationSpec(
-            collect_topic_hunks,
-            requires_term=True,
-            term_message="A commit reference is required for git.topic_hunks.",
-            echo_unused_query_fields=False,
-        ),
         "git.snapshot": BoundedOperationSpec(
             lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
                 repository,
@@ -972,15 +992,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "git_distributions",
         "Inspect Git distributions",
         "Summarize the distribution of commits and changes in repository history.",
-    ),
-    _TypedToolDescriptor(
-        "git.topic", "git_topic", "Describe a Git topic", "Describe a commit topic."
-    ),
-    _TypedToolDescriptor(
-        "git.topic_hunks",
-        "git_topic_hunks",
-        "Inspect topic hunks",
-        "Collect changed hunks for a commit topic.",
     ),
     _TypedToolDescriptor(
         "python.neighborhood.behavioral",
@@ -1407,15 +1418,9 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("git.cochange")
 
-    @read_only_tool(_typed_tool("git.topic"))
-    def git_topic(repository_root: str, commit: str) -> dict:
-        """Describe a commit topic."""
-        return research(repository_root, _typed_tool("git.topic").operation, term=commit)
+    register_catalog_tool("git.topic")
 
-    @read_only_tool(_typed_tool("git.topic_hunks"))
-    def git_topic_hunks(repository_root: str, commit: str) -> dict:
-        """Collect changed hunks for a commit topic."""
-        return research(repository_root, _typed_tool("git.topic_hunks").operation, term=commit)
+    register_catalog_tool("git.topic_hunks")
 
     register_catalog_tool("git.topic_walk")
 
