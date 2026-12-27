@@ -263,9 +263,9 @@ class CarrierGuardsQuery:
     paths: tuple[str, ...] | None
 
     @classmethod
-    def create(cls, carrier: str | None, path: str | None) -> CarrierGuardsQuery:
+    def create(cls, carrier: str | None, path: str | None, *, operation: str) -> CarrierGuardsQuery:
         if carrier is None:
-            raise InvalidOperationQuery("A carrier name is required for python.carrier_guards.")
+            raise InvalidOperationQuery(f"A carrier name is required for {operation}.")
         if path is None:
             return cls(carrier, None)
         text = path.strip()
@@ -489,31 +489,6 @@ class VariableClusterOperationSpec:
         if request.term is not None:
             return self._execute_occurrence(request, context)
         return self._execute_cluster(request, context)
-
-
-@dataclass(frozen=True, slots=True)
-class CarrierGuardsOperationSpec:
-    analyzer: object
-
-    def execute(
-        self,
-        request: ResearchRequest,
-        context: OperationContext,
-    ) -> object:
-        """Admit and run carrier guard evidence with its optional path scope."""
-        try:
-            query = CarrierGuardsQuery.create(request.term, request.path)
-        except ValueError as error:
-            return context.reject(
-                request.operation, request.repository_root, str(error), term=request.term
-            )
-        return context.run(
-            request.operation,
-            RepositoryCommand.prepare(
-                request.repository_root, self.analyzer, query.carrier, paths=query.paths
-            ),
-            term=query.carrier,
-        )
 
 
 class RegisteredOperation(Protocol):

@@ -29,7 +29,7 @@ from otter_kr.operation_registry import (
     BoundedPairQuery,
     BoundedPathOperationSpec,
     BoundedTermOperationSpec,
-    CarrierGuardsOperationSpec,
+    CarrierGuardsQuery,
     HistoryBounds,
     InvalidOperationQuery,
     LifecycleQuery,
@@ -196,6 +196,26 @@ def _run_lifecycle_catalog(
     return context.run(request.operation, command, term=query.carrier)
 
 
+def _run_carrier_guards_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    try:
+        query = CarrierGuardsQuery.create(
+            **definition.request_arguments(request), operation=definition.operation
+        )
+    except ValueError as error:
+        return context.reject(
+            request.operation, request.repository_root, str(error), term=request.term
+        )
+    return context.run(
+        request.operation,
+        RepositoryCommand.prepare(
+            request.repository_root, definition.analyzer, query.carrier, paths=query.paths
+        ),
+        term=query.carrier,
+    )
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -326,6 +346,18 @@ OPERATION_CATALOG = (
         analyzer=find_object_lifecycle,
         compatibility_execution=_run_lifecycle_catalog,
     ),
+    OperationDefinition(
+        operation="python.carrier_guards",
+        title="Find Python carrier guards",
+        description="Find guards for a Python carrier, optionally scoped to a path.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+            OperationParameter("path", str | None, default=None),
+        ),
+        analyzer=find_carrier_guards,
+        compatibility_execution=_run_carrier_guards_catalog,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -433,7 +465,6 @@ OPERATION_REGISTRY = OperationRegistry(
             cluster_analyzer=find_variable_cluster,
             occurrence_analyzer=find_variable_occurrences,
         ),
-        "python.carrier_guards": CarrierGuardsOperationSpec(find_carrier_guards),
         "python.external_field_rules": OperationSpec(
             find_external_field_rules,
             requires_term=True,
@@ -685,12 +716,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_variable_cluster",
         "Find a Python variable cluster",
         "Find related Python variables using a term or distinct identifier terms.",
-    ),
-    _TypedToolDescriptor(
-        "python.carrier_guards",
-        "python_carrier_guards",
-        "Find Python carrier guards",
-        "Find guards for a Python carrier, optionally scoped to a path.",
     ),
     _TypedToolDescriptor(
         "python.external_field_rules",
@@ -1335,15 +1360,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.object_lifecycle")
 
-    @read_only_tool(_typed_tool("python.carrier_guards"))
-    def python_carrier_guards(repository_root: str, carrier: str, path: str | None = None) -> dict:
-        """Find guards for a Python carrier, optionally scoped to a path."""
-        return research(
-            repository_root,
-            _typed_tool("python.carrier_guards").operation,
-            term=carrier,
-            path=path,
-        )
+    register_catalog_tool("python.carrier_guards")
 
     @read_only_tool(_typed_tool("python.external_field_rules"))
     def python_external_field_rules(repository_root: str, carrier: str) -> dict:

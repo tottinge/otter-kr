@@ -9,7 +9,6 @@ from otter_kr.operation_registry import (
     BoundedPathOperationSpec,
     BoundedPathQuery,
     BoundedTermOperationSpec,
-    CarrierGuardsOperationSpec,
     CarrierGuardsQuery,
     InvalidOperationQuery,
     LifecycleQuery,
@@ -255,7 +254,7 @@ def test_registered_lifecycle_owns_optional_bounds() -> None:
     assert bounded == (Path("/repo"), "state", 1, 2)
 
 
-def test_carrier_guards_operation_spec_owns_path_scope() -> None:
+def test_registered_carrier_guards_owns_path_scope() -> None:
     calls = []
 
     def analyzer(repository, carrier, *, paths):
@@ -267,7 +266,8 @@ def test_carrier_guards_operation_spec_owns_path_scope() -> None:
         calls.append((operation, command.repository_root, result))
         return "ran"
 
-    result = CarrierGuardsOperationSpec(analyzer).execute(
+    specification = replace(OPERATION_REGISTRY.find("python.carrier_guards"), analyzer=analyzer)
+    result = specification.execute(
         ResearchRequest.create(
             "/repo", "python.carrier_guards", term="state", path="src/service.py"
         ),
@@ -405,7 +405,7 @@ def test_lifecycle_query_develops_its_validation_boundary() -> None:
 
 
 def test_carrier_guards_query_develops_its_path_boundary() -> None:
-    query = CarrierGuardsQuery.create("state", "pkg/service.py")
+    query = CarrierGuardsQuery.create("state", "pkg/service.py", operation="python.carrier_guards")
 
     assert query == CarrierGuardsQuery("state", ("pkg/service.py",))
 
@@ -431,7 +431,6 @@ def test_registry_admits_bounded_topic_operations() -> None:
     assert isinstance(OPERATION_REGISTRY.find("git.cochange"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.cochange.file"), BoundedPathOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.branch_additions"), BoundedPathOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("python.carrier_guards"), CarrierGuardsOperationSpec)
     assert isinstance(
         OPERATION_REGISTRY.find("python.variable_cluster"), VariableClusterOperationSpec
     )
