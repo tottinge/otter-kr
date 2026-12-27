@@ -1,6 +1,7 @@
 """FastMCP transport for repository evidence tools."""
 
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Annotated
 
@@ -38,7 +39,8 @@ from otter_kr.operation_registry import (
     OperationRegistry,
     OperationSpec,
     ResearchRequest,
-    VariableClusterOperationSpec,
+    VariableClusterQuery,
+    VariableOccurrenceQuery,
     validate_compact_detail,
     validate_review_packet_paths,
 )
@@ -216,6 +218,50 @@ def _run_carrier_guards_catalog(
     )
 
 
+def _collect_variable_evidence(repository, query, *, cluster_analyzer, occurrence_analyzer):
+    if isinstance(query, VariableOccurrenceQuery):
+        return occurrence_analyzer(repository, query.term)
+    return cluster_analyzer(
+        repository,
+        names=query.terms,
+        since_unix_time=query.since_unix_time,
+        limit=query.limit,
+    )
+
+
+def _run_variable_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    arguments = definition.request_arguments(request)
+    term = arguments.pop("term")
+    terms = arguments.pop("terms")
+    if terms is not None and term is not None:
+        return context.reject(
+            request.operation,
+            request.repository_root,
+            "term and terms are mutually exclusive.",
+            terms=terms,
+            term=term,
+        )
+    if terms is None and term is None:
+        return context.unimplemented(request.operation, request.repository_root)
+    metadata = {"term": term} if term is not None else {"terms": terms}
+    try:
+        if term is not None:
+            query = VariableOccurrenceQuery.create(term)
+        else:
+            query = VariableClusterQuery.create(terms, **arguments)
+    except ValueError as error:
+        return context.reject(request.operation, request.repository_root, str(error), **metadata)
+    if isinstance(query, VariableClusterQuery):
+        metadata.update(since_unix_time=query.since_unix_time, limit=query.limit)
+    return context.run(
+        request.operation,
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer, query),
+        **metadata,
+    )
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -358,6 +404,24 @@ OPERATION_CATALOG = (
         analyzer=find_carrier_guards,
         compatibility_execution=_run_carrier_guards_catalog,
     ),
+    OperationDefinition(
+        operation="python.variable_cluster",
+        title="Find a Python variable cluster",
+        description="Find related Python variables using a term or distinct identifier terms.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("term", str | None, default=None),
+            OperationParameter("terms", list[str] | None, default=None),
+            OperationParameter("since_unix_time", int | None, default=None, typed=False),
+            OperationParameter("limit", int | None, default=None, typed=False),
+        ),
+        analyzer=partial(
+            _collect_variable_evidence,
+            cluster_analyzer=find_variable_cluster,
+            occurrence_analyzer=find_variable_occurrences,
+        ),
+        compatibility_execution=_run_variable_catalog,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -460,10 +524,6 @@ OPERATION_REGISTRY = OperationRegistry(
             ),
             term_message="A Python file path is required for git.branch_additions.",
             path_message="path must be a repository-relative path without '..'.",
-        ),
-        "python.variable_cluster": VariableClusterOperationSpec(
-            cluster_analyzer=find_variable_cluster,
-            occurrence_analyzer=find_variable_occurrences,
         ),
         "python.external_field_rules": OperationSpec(
             find_external_field_rules,
@@ -710,12 +770,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "git_branch_additions",
         "Inspect branch additions",
         "Find bounded branch additions for one repository-relative file.",
-    ),
-    _TypedToolDescriptor(
-        "python.variable_cluster",
-        "python_variable_cluster",
-        "Find a Python variable cluster",
-        "Find related Python variables using a term or distinct identifier terms.",
     ),
     _TypedToolDescriptor(
         "python.external_field_rules",
@@ -1344,19 +1398,7 @@ def create_server() -> FastMCP:
             limit=limit,
         )
 
-    @read_only_tool(_typed_tool("python.variable_cluster"))
-    def python_variable_cluster(
-        repository_root: str,
-        term: str | None = None,
-        terms: list[str] | None = None,
-    ) -> dict:
-        """Find related Python variables using a term or distinct identifier terms."""
-        return research(
-            repository_root,
-            _typed_tool("python.variable_cluster").operation,
-            term=term,
-            terms=terms,
-        )
+    register_catalog_tool("python.variable_cluster")
 
     register_catalog_tool("python.object_lifecycle")
 

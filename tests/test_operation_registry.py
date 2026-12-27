@@ -17,7 +17,6 @@ from otter_kr.operation_registry import (
     OperationRegistry,
     OperationSpec,
     ResearchRequest,
-    VariableClusterOperationSpec,
     VariableClusterQuery,
     VariableOccurrenceQuery,
 )
@@ -283,11 +282,10 @@ def test_registered_carrier_guards_owns_path_scope() -> None:
 def test_variable_cluster_operation_spec_owns_both_query_forms() -> None:
     calls = []
 
-    def occurrence_analyzer(repository, term):
-        return "ran"
-
-    def cluster_analyzer(repository, names, *, since_unix_time=None, limit=None):
-        return repository, names, since_unix_time, limit
+    def analyzer(repository, query):
+        if isinstance(query, VariableOccurrenceQuery):
+            return "ran"
+        return repository, query.terms, query.since_unix_time, query.limit
 
     def runner(operation, command, **metadata):
         calls.append((operation, command.repository_root, metadata))
@@ -296,7 +294,7 @@ def test_variable_cluster_operation_spec_owns_both_query_forms() -> None:
     def unimplemented(*args, **kwargs):
         return "unimplemented"
 
-    spec = VariableClusterOperationSpec(cluster_analyzer, occurrence_analyzer)
+    spec = replace(OPERATION_REGISTRY.find("python.variable_cluster"), analyzer=analyzer)
     context = execution_context(runner, unimplemented=unimplemented)
     cluster = spec.execute(
         ResearchRequest.create(
@@ -431,9 +429,6 @@ def test_registry_admits_bounded_topic_operations() -> None:
     assert isinstance(OPERATION_REGISTRY.find("git.cochange"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.cochange.file"), BoundedPathOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.branch_additions"), BoundedPathOperationSpec)
-    assert isinstance(
-        OPERATION_REGISTRY.find("python.variable_cluster"), VariableClusterOperationSpec
-    )
 
 
 @pytest.mark.parametrize(

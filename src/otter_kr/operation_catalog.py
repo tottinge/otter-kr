@@ -18,7 +18,7 @@ def _invoke_research(
         operation=definition.operation,
         **{
             parameter.compatibility_key: arguments[parameter.name]
-            for parameter in definition.parameters
+            for parameter in definition.typed_parameters
         },
     )
 
@@ -30,6 +30,7 @@ class OperationParameter:
     compatibility_name: str | None = None
     default: object = Parameter.empty
     validator: Callable[[object, str, str], object] | None = None
+    typed: bool = True
 
     @property
     def compatibility_key(self) -> str:
@@ -66,6 +67,10 @@ class OperationDefinition:
     def name(self) -> str:
         return self.operation.replace(".", "_")
 
+    @property
+    def typed_parameters(self) -> tuple[OperationParameter, ...]:
+        return tuple(parameter for parameter in self.parameters if parameter.typed)
+
     def register(self, server: FastMCP, research: Callable[..., dict]) -> None:
         """Derive the callable contract while retaining FastMCP's native validation."""
 
@@ -74,10 +79,10 @@ class OperationDefinition:
 
         invoke.__name__ = self.name
         invoke.__signature__ = Signature(
-            [parameter.signature() for parameter in self.parameters], return_annotation=dict
+            [parameter.signature() for parameter in self.typed_parameters], return_annotation=dict
         )
         invoke.__annotations__ = {
-            parameter.name: parameter.annotation for parameter in self.parameters
+            parameter.name: parameter.annotation for parameter in self.typed_parameters
         } | {"return": dict}
         server.tool(
             invoke,
