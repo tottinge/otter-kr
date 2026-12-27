@@ -12,7 +12,6 @@ from otter_kr.operation_registry import (
     CarrierGuardsOperationSpec,
     CarrierGuardsQuery,
     InvalidOperationQuery,
-    LifecycleOperationSpec,
     LifecycleQuery,
     LineOriginsQuery,
     OperationContext,
@@ -224,7 +223,7 @@ def test_registered_line_origins_owns_query_admission() -> None:
     ]
 
 
-def test_lifecycle_operation_spec_owns_optional_bounds() -> None:
+def test_registered_lifecycle_owns_optional_bounds() -> None:
     calls = []
 
     def analyzer(repository, carrier, *, since_unix_time=None, limit=None):
@@ -237,7 +236,8 @@ def test_lifecycle_operation_spec_owns_optional_bounds() -> None:
     def bounded_runner(operation, command, **metadata):
         return command.execute()
 
-    result = LifecycleOperationSpec(analyzer).execute(
+    specification = replace(OPERATION_REGISTRY.find("python.object_lifecycle"), analyzer=analyzer)
+    result = specification.execute(
         ResearchRequest.create("/repo", "python.object_lifecycle", term="state"),
         execution_context(runner, bounded=bounded_runner),
     )
@@ -246,7 +246,7 @@ def test_lifecycle_operation_spec_owns_optional_bounds() -> None:
         ("python.object_lifecycle", (Path("/repo"), "state", None, None), {"term": "state"})
     ]
 
-    bounded = LifecycleOperationSpec(analyzer).execute(
+    bounded = specification.execute(
         ResearchRequest.create(
             "/repo", "python.object_lifecycle", term="state", since_unix_time=1, limit=2
         ),
@@ -399,7 +399,7 @@ def test_variable_occurrence_query_develops_its_validation_boundary() -> None:
 
 
 def test_lifecycle_query_develops_its_validation_boundary() -> None:
-    query = LifecycleQuery.create("state", 1, 2)
+    query = LifecycleQuery.create("state", 1, 2, operation="python.object_lifecycle")
 
     assert query == LifecycleQuery("state", 1, 2)
 
@@ -431,7 +431,6 @@ def test_registry_admits_bounded_topic_operations() -> None:
     assert isinstance(OPERATION_REGISTRY.find("git.cochange"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.cochange.file"), BoundedPathOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.branch_additions"), BoundedPathOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("python.object_lifecycle"), LifecycleOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("python.carrier_guards"), CarrierGuardsOperationSpec)
     assert isinstance(
         OPERATION_REGISTRY.find("python.variable_cluster"), VariableClusterOperationSpec

@@ -240,11 +240,21 @@ class LifecycleQuery:
 
     @classmethod
     def create(
-        cls, carrier: str | None, since_unix_time: int | None, limit: int | None
+        cls,
+        carrier: str | None,
+        since_unix_time: int | None,
+        limit: int | None,
+        *,
+        operation: str,
     ) -> LifecycleQuery:
         if carrier is None:
-            raise InvalidOperationQuery("A carrier name is required for python.object_lifecycle.")
+            raise InvalidOperationQuery(f"A carrier name is required for {operation}.")
         return cls(carrier, since_unix_time, limit)
+
+    def history_arguments(self) -> dict[str, int | None]:
+        if self.since_unix_time is None and self.limit is None:
+            return {}
+        return {"since_unix_time": self.since_unix_time, "limit": self.limit}
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,47 +489,6 @@ class VariableClusterOperationSpec:
         if request.term is not None:
             return self._execute_occurrence(request, context)
         return self._execute_cluster(request, context)
-
-
-@dataclass(frozen=True, slots=True)
-class LifecycleOperationSpec:
-    analyzer: Callable[..., object]
-
-    def execute(
-        self,
-        request: ResearchRequest,
-        context: OperationContext,
-    ) -> object:
-        """Admit and run bounded or unbounded lifecycle evidence."""
-        try:
-            query = LifecycleQuery.create(
-                request.term,
-                request.since_unix_time,
-                request.limit,
-            )
-        except ValueError as error:
-            return context.reject(
-                request.operation, request.repository_root, str(error), term=request.term
-            )
-        if query.since_unix_time is not None or query.limit is not None:
-            return context.bounded(
-                request.operation,
-                RepositoryCommand.prepare(
-                    request.repository_root,
-                    self.analyzer,
-                    query.carrier,
-                    since_unix_time=query.since_unix_time,
-                    limit=query.limit,
-                ),
-                term=query.carrier,
-                since_unix_time=query.since_unix_time,
-                limit=query.limit,
-            )
-        return context.run(
-            request.operation,
-            RepositoryCommand.prepare(request.repository_root, self.analyzer, query.carrier),
-            term=query.carrier,
-        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -32,7 +32,7 @@ from otter_kr.operation_registry import (
     CarrierGuardsOperationSpec,
     HistoryBounds,
     InvalidOperationQuery,
-    LifecycleOperationSpec,
+    LifecycleQuery,
     LineOriginsQuery,
     OperationContext,
     OperationRegistry,
@@ -176,6 +176,26 @@ def _run_line_origins_catalog(
     )
 
 
+def _run_lifecycle_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    try:
+        query = LifecycleQuery.create(
+            **definition.request_arguments(request), operation=definition.operation
+        )
+    except ValueError as error:
+        return context.reject(
+            request.operation, request.repository_root, str(error), term=request.term
+        )
+    history = query.history_arguments()
+    command = RepositoryCommand.prepare(
+        request.repository_root, definition.analyzer, query.carrier, **history
+    )
+    if history:
+        return context.bounded(request.operation, command, term=query.carrier, **history)
+    return context.run(request.operation, command, term=query.carrier)
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -293,6 +313,19 @@ OPERATION_CATALOG = (
         },
         compatibility_execution=_run_line_origins_catalog,
     ),
+    OperationDefinition(
+        operation="python.object_lifecycle",
+        title="Trace a Python object lifecycle",
+        description="Trace a bounded Python object lifecycle for a carrier name.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int | None, default=None),
+            OperationParameter("limit", int | None, default=None),
+        ),
+        analyzer=find_object_lifecycle,
+        compatibility_execution=_run_lifecycle_catalog,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -400,7 +433,6 @@ OPERATION_REGISTRY = OperationRegistry(
             cluster_analyzer=find_variable_cluster,
             occurrence_analyzer=find_variable_occurrences,
         ),
-        "python.object_lifecycle": LifecycleOperationSpec(find_object_lifecycle),
         "python.carrier_guards": CarrierGuardsOperationSpec(find_carrier_guards),
         "python.external_field_rules": OperationSpec(
             find_external_field_rules,
@@ -653,12 +685,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_variable_cluster",
         "Find a Python variable cluster",
         "Find related Python variables using a term or distinct identifier terms.",
-    ),
-    _TypedToolDescriptor(
-        "python.object_lifecycle",
-        "python_object_lifecycle",
-        "Trace a Python object lifecycle",
-        "Trace a bounded Python object lifecycle for a carrier name.",
     ),
     _TypedToolDescriptor(
         "python.carrier_guards",
@@ -1307,21 +1333,7 @@ def create_server() -> FastMCP:
             terms=terms,
         )
 
-    @read_only_tool(_typed_tool("python.object_lifecycle"))
-    def python_object_lifecycle(
-        repository_root: str,
-        carrier: str,
-        since_unix_time: int | None = None,
-        limit: int | None = None,
-    ) -> dict:
-        """Trace a bounded Python object lifecycle for a carrier name."""
-        return research(
-            repository_root,
-            _typed_tool("python.object_lifecycle").operation,
-            term=carrier,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("python.object_lifecycle")
 
     @read_only_tool(_typed_tool("python.carrier_guards"))
     def python_carrier_guards(repository_root: str, carrier: str, path: str | None = None) -> dict:
