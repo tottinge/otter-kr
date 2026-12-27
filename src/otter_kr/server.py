@@ -1,7 +1,6 @@
 """FastMCP transport for repository evidence tools."""
 
 from dataclasses import asdict, dataclass
-from inspect import Parameter
 from pathlib import Path
 from typing import Annotated
 
@@ -24,7 +23,7 @@ from otter_kr.git_pair_cochange import collect_pair_cochange
 from otter_kr.git_scoped_cochange import collect_scoped_cochange
 from otter_kr.git_topic import describe_topic_commit
 from otter_kr.git_topic_walk import walk_topic_history
-from otter_kr.operation_catalog import OperationDefinition
+from otter_kr.operation_catalog import OperationDefinition, OperationParameter
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairOperationSpec,
@@ -103,7 +102,7 @@ OPERATION_CATALOG = (
         operation="python.inventory",
         title="Inventory Python files",
         description="List tracked Python files and report parse health for a repository.",
-        parameters=(Parameter("repository_root", Parameter.POSITIONAL_OR_KEYWORD, annotation=str),),
+        parameters=(OperationParameter("repository_root", str),),
         analyzer=inventory_python,
     ),
     OperationDefinition(
@@ -113,12 +112,22 @@ OPERATION_CATALOG = (
             "Compare structural counts for a complete, matching scope in captured batch reports."
         ),
         parameters=(
-            Parameter("before", Parameter.POSITIONAL_OR_KEYWORD, annotation=dict),
-            Parameter("after", Parameter.POSITIONAL_OR_KEYWORD, annotation=dict),
+            OperationParameter("before", dict),
+            OperationParameter("after", dict),
         ),
         analyzer=compare_design_snapshots,
         typed_invocation=_compare_supplied_reports,
         compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.neighborhood",
+        title="Find a Python neighborhood",
+        description="Find the Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+        ),
+        analyzer=find_python_neighborhood,
     ),
 )
 
@@ -292,11 +301,6 @@ OPERATION_REGISTRY = OperationRegistry(
         ),
         "python.names": OperationSpec(
             find_names, requires_term=True, term_message="A term is required for python.names."
-        ),
-        "python.neighborhood": OperationSpec(
-            find_python_neighborhood,
-            requires_term=True,
-            term_message="A seed is required for python.neighborhood.",
         ),
         "python.neighborhood.structural": OperationSpec(
             find_structural_neighborhood,
@@ -583,12 +587,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Find bounded historical external field rules for a Python carrier.",
     ),
     _TypedToolDescriptor(
-        "python.neighborhood",
-        "python_neighborhood",
-        "Find a Python neighborhood",
-        "Find the Python neighborhood around a seed.",
-    ),
-    _TypedToolDescriptor(
         "python.neighborhood.structural",
         "python_neighborhood_structural",
         "Find a structural Python neighborhood",
@@ -852,17 +850,7 @@ def create_server() -> FastMCP:
             paths=paths,
             detail=detail,
         )
-        validation_query = {
-            name: value
-            for name, value in (
-                ("term", request.term),
-                ("since_unix_time", request.since_unix_time),
-                ("limit", request.limit),
-                ("left_path", request.left_path),
-                ("right_path", request.right_path),
-            )
-            if value is not None
-        }
+        validation_query = request.validation_query()
 
         def run(command, **kwargs):
             return _run_operation(
@@ -1328,10 +1316,7 @@ def create_server() -> FastMCP:
             limit=limit,
         )
 
-    @read_only_tool(_typed_tool("python.neighborhood"))
-    def python_neighborhood(repository_root: str, seed: str) -> dict:
-        """Find the Python neighborhood around a seed."""
-        return research(repository_root, _typed_tool("python.neighborhood").operation, term=seed)
+    register_catalog_tool("python.neighborhood")
 
     @read_only_tool(_typed_tool("python.neighborhood.structural"))
     def python_neighborhood_structural(repository_root: str, seed: str) -> dict:

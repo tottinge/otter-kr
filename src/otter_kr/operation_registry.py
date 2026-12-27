@@ -90,6 +90,21 @@ class ResearchRequest:
             detail=detail,
         )
 
+    def validation_query(self) -> dict[str, object]:
+        """Project compatibility fields retained on admission and validation failures."""
+        return {
+            name: value
+            for name, value in (
+                ("term", self.term),
+                ("since_unix_time", self.since_unix_time),
+                ("limit", self.limit),
+                ("left_path", self.left_path),
+                ("right_path", self.right_path),
+                ("detail", self.detail),
+            )
+            if value is not None
+        }
+
 
 @dataclass(frozen=True, slots=True)
 class OperationContext:
@@ -250,15 +265,7 @@ class OperationSpec:
     def execute(self, request: ResearchRequest, context: OperationContext) -> object:
         """Admit a simple operation, then prepare its complete execution contract."""
         if self.requires_term and request.term is None:
-            query = {}
-            if self.echo_unused_query_fields:
-                query = {
-                    "since_unix_time": request.since_unix_time,
-                    "limit": request.limit,
-                    "left_path": request.left_path,
-                    "right_path": request.right_path,
-                    "detail": request.detail,
-                }
+            query = request.validation_query() if self.echo_unused_query_fields else {}
             return context.reject(
                 request.operation,
                 request.repository_root,

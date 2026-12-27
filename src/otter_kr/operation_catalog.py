@@ -14,7 +14,27 @@ from otter_kr.repository_command import RepositoryCommand
 def _invoke_research(
     definition: "OperationDefinition", research: Callable[..., dict], **arguments
 ) -> dict:
-    return research(operation=definition.operation, **arguments)
+    return research(
+        operation=definition.operation,
+        **{
+            parameter.compatibility_key: arguments[parameter.name]
+            for parameter in definition.parameters
+        },
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class OperationParameter:
+    name: str
+    annotation: object
+    compatibility_name: str | None = None
+
+    @property
+    def compatibility_key(self) -> str:
+        return self.compatibility_name or self.name
+
+    def signature(self) -> Parameter:
+        return Parameter(self.name, Parameter.POSITIONAL_OR_KEYWORD, annotation=self.annotation)
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +42,7 @@ class OperationDefinition:
     operation: str
     title: str
     description: str
-    parameters: tuple[Parameter, ...]
+    parameters: tuple[OperationParameter, ...]
     analyzer: Callable[..., object]
     typed_invocation: Callable[..., dict] = _invoke_research
     compatibility: bool = True
@@ -38,7 +58,9 @@ class OperationDefinition:
             return self.typed_invocation(self, research, **arguments)
 
         invoke.__name__ = self.name
-        invoke.__signature__ = Signature(self.parameters, return_annotation=dict)
+        invoke.__signature__ = Signature(
+            [parameter.signature() for parameter in self.parameters], return_annotation=dict
+        )
         invoke.__annotations__ = {
             parameter.name: parameter.annotation for parameter in self.parameters
         } | {"return": dict}
@@ -55,8 +77,23 @@ class OperationDefinition:
         )
 
     def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        """Prepare repository analysis with the existing compatibility echo policy."""
+        """Bind compatibility inputs to analyzer parameters before repository execution."""
+        arguments = {}
+        query = {}
+        for parameter in self.parameters:
+            if parameter.name == "repository_root":
+                continue
+            value = getattr(request, parameter.compatibility_key)
+            if value is None:
+                return context.reject(
+                    request.operation,
+                    request.repository_root,
+                    f"A {parameter.name} is required for {self.operation}.",
+                    **request.validation_query(),
+                )
+            arguments[parameter.name] = value
+            query[parameter.compatibility_key] = value
         return context.query_run(
-            RepositoryCommand.prepare(request.repository_root, self.analyzer),
-            term=None,
+            RepositoryCommand.prepare(request.repository_root, self.analyzer, **arguments),
+            **query,
         )
