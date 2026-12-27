@@ -1,6 +1,7 @@
 """FastMCP transport for repository evidence tools."""
 
 from dataclasses import asdict, dataclass
+from inspect import Parameter
 from pathlib import Path
 from typing import Annotated
 
@@ -23,6 +24,7 @@ from otter_kr.git_pair_cochange import collect_pair_cochange
 from otter_kr.git_scoped_cochange import collect_scoped_cochange
 from otter_kr.git_topic import describe_topic_commit
 from otter_kr.git_topic_walk import walk_topic_history
+from otter_kr.operation_catalog import OperationDefinition
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairOperationSpec,
@@ -85,6 +87,16 @@ from otter_kr.representation_inventory import collect_representation_inventory
 from otter_kr.response_context import ResponseContext
 from otter_kr.review_packet import collect_review_packet
 from otter_kr.seed_evidence import project_python_neighborhood
+
+OPERATION_CATALOG = (
+    OperationDefinition(
+        operation="python.inventory",
+        title="Inventory Python files",
+        description="List tracked Python files and report parse health for a repository.",
+        parameters=(Parameter("repository_root", Parameter.POSITIONAL_OR_KEYWORD, annotation=str),),
+        analyzer=inventory_python,
+    ),
+)
 
 OPERATION_REGISTRY = OperationRegistry(
     {
@@ -254,7 +266,6 @@ OPERATION_REGISTRY = OperationRegistry(
                 changes=GitCliHistory(),
             ),
         ),
-        "python.inventory": OperationSpec(inventory_python),
         "python.names": OperationSpec(
             find_names, requires_term=True, term_message="A term is required for python.names."
         ),
@@ -304,7 +315,8 @@ OPERATION_REGISTRY = OperationRegistry(
         "python.primitive_density": OperationSpec(analyze_primitive_density),
         "python.duplicates": OperationSpec(find_duplicate_helpers),
         "python.duplicates.compact": CompactDuplicateOperationSpec(compact_duplicate_helpers),
-    }
+    },
+    {definition.operation: definition for definition in OPERATION_CATALOG},
 )
 
 
@@ -317,12 +329,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "python.inventory",
-        "python_inventory",
-        "Inventory Python files",
-        "List tracked Python files and report parse health for a repository.",
-    ),
     _TypedToolDescriptor(
         "git.history",
         "git_history",
@@ -866,10 +872,8 @@ def create_server() -> FastMCP:
             ),
         )
 
-    @read_only_tool(_typed_tool("python.inventory"))
-    def python_inventory(repository_root: str) -> dict:
-        """List tracked Python files and report parse health for a repository."""
-        return research(repository_root, _typed_tool("python.inventory").operation)
+    for definition in OPERATION_CATALOG:
+        definition.register(server, research)
 
     @read_only_tool(_typed_tool("git.history"))
     def git_history(repository_root: str, since_unix_time: int, limit: int) -> dict:

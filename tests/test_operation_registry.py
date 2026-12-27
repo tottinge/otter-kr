@@ -51,6 +51,24 @@ def test_registry_finds_an_admitted_operation() -> None:
     assert registry.find("python.example") == OperationSpec(analyzer)
 
 
+def test_registry_combines_independently_owned_operation_sets() -> None:
+    first = OperationSpec(object())
+    second = OperationSpec(object())
+
+    registry = OperationRegistry({"python.first": first}, {"python.second": second})
+
+    assert registry.names() == ("python.first", "python.second")
+    assert registry.find("python.first") is first
+    assert registry.find("python.second") is second
+
+
+def test_registry_rejects_an_operation_owned_by_two_registration_sets() -> None:
+    specification = OperationSpec(object())
+
+    with pytest.raises(ValueError, match="Duplicate operation registrations: python.example"):
+        OperationRegistry({"python.example": specification}, {"python.example": specification})
+
+
 def test_registry_rejects_an_unknown_operation() -> None:
     registry = OperationRegistry({})
 

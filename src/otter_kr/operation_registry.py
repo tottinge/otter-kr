@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import InitVar, dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Protocol
 
 from otter_kr.repository_command import RepositoryCommand, reject_repository_error
 
@@ -627,25 +628,27 @@ class CarrierGuardsOperationSpec:
         )
 
 
-RegisteredOperation = (
-    OperationSpec
-    | BoundedTermOperationSpec
-    | BoundedOperationSpec
-    | BoundedPathOperationSpec
-    | BoundedPairOperationSpec
-    | LineOriginsOperationSpec
-    | VariableClusterOperationSpec
-    | LifecycleOperationSpec
-    | CarrierGuardsOperationSpec
-    | CompactDuplicateOperationSpec
-)
+class RegisteredOperation(Protocol):
+    def execute(self, request: ResearchRequest, context: OperationContext) -> object: ...
 
 
 class OperationRegistry:
     """Immutable lookup boundary for admitted operations."""
 
-    def __init__(self, specifications: Mapping[str, RegisteredOperation]) -> None:
-        self._specifications = MappingProxyType(dict(specifications))
+    def __init__(
+        self,
+        specifications: Mapping[str, RegisteredOperation],
+        *additional: Mapping[str, RegisteredOperation],
+    ) -> None:
+        combined = dict(specifications)
+        for registrations in additional:
+            duplicates = combined.keys() & registrations.keys()
+            if duplicates:
+                raise ValueError(
+                    f"Duplicate operation registrations: {', '.join(sorted(duplicates))}"
+                )
+            combined.update(registrations)
+        self._specifications = MappingProxyType(combined)
 
     def find(self, operation: str) -> RegisteredOperation | None:
         """Return the admitted specification, or ``None`` for rejection."""
