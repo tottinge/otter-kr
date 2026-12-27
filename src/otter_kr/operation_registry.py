@@ -286,23 +286,11 @@ class OperationSpec:
         return context.run(request.operation, command, **metadata)
 
 
-@dataclass(frozen=True, slots=True)
-class CompactDuplicateOperationSpec:
-    analyzer: object
-
-    def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        if request.detail not in {None, "compact"}:
-            return context.reject(
-                request.operation,
-                request.repository_root,
-                "detail must be 'compact' for python.duplicates.compact.",
-                detail=request.detail,
-            )
-        return context.run(
-            request.operation,
-            RepositoryCommand.prepare(request.repository_root, self.analyzer),
-            query_detail=request.detail,
-        )
+def validate_compact_detail(value: object, parameter: str, operation: str) -> object:
+    expected = "compact"
+    if value not in (None, expected):
+        raise InvalidOperationQuery(f"{parameter} must be {expected!r} for {operation}.")
+    return value
 
 
 @dataclass(frozen=True, slots=True)

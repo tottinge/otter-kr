@@ -7,7 +7,7 @@ from inspect import Parameter, Signature
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import InvalidOperationQuery, OperationContext, ResearchRequest
 from otter_kr.repository_command import RepositoryCommand
 
 
@@ -28,13 +28,27 @@ class OperationParameter:
     name: str
     annotation: object
     compatibility_name: str | None = None
+    default: object = Parameter.empty
+    validator: Callable[[object, str, str], object] | None = None
 
     @property
     def compatibility_key(self) -> str:
         return self.compatibility_name or self.name
 
     def signature(self) -> Parameter:
-        return Parameter(self.name, Parameter.POSITIONAL_OR_KEYWORD, annotation=self.annotation)
+        return Parameter(
+            self.name,
+            Parameter.POSITIONAL_OR_KEYWORD,
+            annotation=self.annotation,
+            default=self.default,
+        )
+
+    def admit(self, value: object, operation: str) -> object:
+        if self.validator is not None:
+            return self.validator(value, self.name, operation)
+        if value is None and self.default is Parameter.empty:
+            raise InvalidOperationQuery(f"A {self.name} is required for {operation}.")
+        return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +60,7 @@ class OperationDefinition:
     analyzer: Callable[..., object]
     typed_invocation: Callable[..., dict] = _invoke_research
     compatibility: bool = True
+    compatibility_execution: Callable[..., object] | None = None
 
     @property
     def name(self) -> str:
@@ -76,23 +91,31 @@ class OperationDefinition:
             ),
         )
 
-    def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        """Bind compatibility inputs to analyzer parameters before repository execution."""
+    def bind(self, request: ResearchRequest) -> tuple[dict[str, object], dict[str, object]]:
+        """Admit parameter values and derive their analyzer and compatibility names."""
         arguments = {}
         query = {}
         for parameter in self.parameters:
             if parameter.name == "repository_root":
                 continue
-            value = getattr(request, parameter.compatibility_key)
-            if value is None:
-                return context.reject(
-                    request.operation,
-                    request.repository_root,
-                    f"A {parameter.name} is required for {self.operation}.",
-                    **request.validation_query(),
-                )
+            value = parameter.admit(getattr(request, parameter.compatibility_key), self.operation)
             arguments[parameter.name] = value
             query[parameter.compatibility_key] = value
+        return arguments, query
+
+    def execute(self, request: ResearchRequest, context: OperationContext) -> object:
+        """Bind compatibility inputs before applying the operation's execution policy."""
+        if self.compatibility_execution is not None:
+            return self.compatibility_execution(self, request, context)
+        try:
+            arguments, query = self.bind(request)
+        except InvalidOperationQuery as error:
+            return context.reject(
+                request.operation,
+                request.repository_root,
+                str(error),
+                **request.validation_query(),
+            )
         return context.query_run(
             RepositoryCommand.prepare(request.repository_root, self.analyzer, **arguments),
             **query,

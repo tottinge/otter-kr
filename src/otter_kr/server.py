@@ -30,7 +30,6 @@ from otter_kr.operation_registry import (
     BoundedPathOperationSpec,
     BoundedTermOperationSpec,
     CarrierGuardsOperationSpec,
-    CompactDuplicateOperationSpec,
     HistoryBounds,
     InvalidOperationQuery,
     LifecycleOperationSpec,
@@ -41,6 +40,7 @@ from otter_kr.operation_registry import (
     ResearchRequest,
     ReviewPacketFilesOperationSpec,
     VariableClusterOperationSpec,
+    validate_compact_detail,
 )
 from otter_kr.python_behavioral_neighborhood import (
     InvalidBehavioralSeed,
@@ -97,6 +97,22 @@ def _compare_supplied_reports(definition: OperationDefinition, _research, **repo
     return response.success(data)
 
 
+def _run_compact_duplicates(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    try:
+        _, query = definition.bind(request)
+    except InvalidOperationQuery as error:
+        return context.reject(
+            request.operation, request.repository_root, str(error), detail=request.detail
+        )
+    return context.run(
+        request.operation,
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer),
+        query_detail=query["detail"],
+    )
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -128,6 +144,22 @@ OPERATION_CATALOG = (
             OperationParameter("seed", str, compatibility_name="term"),
         ),
         analyzer=find_python_neighborhood,
+    ),
+    OperationDefinition(
+        operation="python.duplicates.compact",
+        title="Compact duplicate Python helpers",
+        description="Return a compact duplicate-helper report for a Python repository.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter(
+                "detail",
+                str | None,
+                default=None,
+                validator=validate_compact_detail,
+            ),
+        ),
+        analyzer=compact_duplicate_helpers,
+        compatibility_execution=_run_compact_duplicates,
     ),
 )
 
@@ -342,7 +374,6 @@ OPERATION_REGISTRY = OperationRegistry(
         "python.groups": OperationSpec(find_repeated_groups),
         "python.primitive_density": OperationSpec(analyze_primitive_density),
         "python.duplicates": OperationSpec(find_duplicate_helpers),
-        "python.duplicates.compact": CompactDuplicateOperationSpec(compact_duplicate_helpers),
     },
     {
         definition.operation: definition
@@ -621,12 +652,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_tests",
         "Find Python tests",
         "Find tests related to a Python symbol.",
-    ),
-    _TypedToolDescriptor(
-        "python.duplicates.compact",
-        "python_duplicates_compact",
-        "Compact duplicate Python helpers",
-        "Return a compact duplicate-helper report for a Python repository.",
     ),
 )
 
@@ -1360,14 +1385,7 @@ def create_server() -> FastMCP:
         """Find tests related to a Python symbol."""
         return research(repository_root, _typed_tool("python.tests").operation, term=term)
 
-    @read_only_tool(_typed_tool("python.duplicates.compact"))
-    def python_duplicates_compact(repository_root: str, detail: str | None = None) -> dict:
-        """Return a compact duplicate-helper report for a Python repository."""
-        return research(
-            repository_root,
-            _typed_tool("python.duplicates.compact").operation,
-            detail=detail,
-        )
+    register_catalog_tool("python.duplicates.compact")
 
     return server
 
