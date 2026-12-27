@@ -1,6 +1,6 @@
 """Authoritative definitions for operations migrated to the shared catalog."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from inspect import Parameter, Signature
 
@@ -91,14 +91,20 @@ class OperationDefinition:
             ),
         )
 
+    def request_values(
+        self, request: ResearchRequest
+    ) -> Iterator[tuple[OperationParameter, object]]:
+        """Project raw inputs for either parameter or grouped-query admission."""
+        for parameter in self.parameters:
+            if parameter.name != "repository_root":
+                yield parameter, getattr(request, parameter.compatibility_key)
+
     def bind(self, request: ResearchRequest) -> tuple[dict[str, object], dict[str, object]]:
         """Admit parameter values and derive their analyzer and compatibility names."""
         arguments = {}
         query = {}
-        for parameter in self.parameters:
-            if parameter.name == "repository_root":
-                continue
-            value = parameter.admit(getattr(request, parameter.compatibility_key), self.operation)
+        for parameter, raw_value in self.request_values(request):
+            value = parameter.admit(raw_value, self.operation)
             arguments[parameter.name] = value
             query[parameter.compatibility_key] = value
         return arguments, query

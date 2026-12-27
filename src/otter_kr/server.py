@@ -113,6 +113,17 @@ def _run_compact_duplicates(
     )
 
 
+def _run_bounded_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    arguments = {parameter.name: value for parameter, value in definition.request_values(request)}
+    return context.bounded(
+        request.operation,
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer, **arguments),
+        **arguments,
+    )
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -160,6 +171,20 @@ OPERATION_CATALOG = (
         ),
         analyzer=compact_duplicate_helpers,
         compatibility_execution=_run_compact_duplicates,
+    ),
+    OperationDefinition(
+        operation="git.history",
+        title="Read bounded Git history",
+        description="Return bounded Git history after a positive timestamp, capped by limit.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, **bounds: collect_git_history(
+            repository, history=GitCliHistory(), **bounds
+        ),
+        compatibility_execution=_run_bounded_catalog,
     ),
 )
 
@@ -209,14 +234,6 @@ OPERATION_REGISTRY = OperationRegistry(
                 limit=limit,
             ),
             term_message="A commit reference is required for git.review_packet.revision.",
-        ),
-        "git.history": BoundedOperationSpec(
-            lambda repository, *, since_unix_time, limit: collect_git_history(
-                repository,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                history=GitCliHistory(),
-            )
         ),
         "git.snapshot": BoundedOperationSpec(
             lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
@@ -392,12 +409,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "git.history",
-        "git_history",
-        "Read bounded Git history",
-        "Return bounded Git history after a positive timestamp, capped by limit.",
-    ),
     _TypedToolDescriptor(
         "git.line_origins",
         "git_line_origins",
@@ -914,15 +925,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.inventory")
 
-    @read_only_tool(_typed_tool("git.history"))
-    def git_history(repository_root: str, since_unix_time: int, limit: int) -> dict:
-        """Return bounded Git history after a positive timestamp, capped by limit."""
-        return research(
-            repository_root,
-            _typed_tool("git.history").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.history")
 
     @read_only_tool(_typed_tool("git.line_origins"))
     def git_line_origins(
