@@ -121,6 +121,15 @@ def _profile_function_target(definition: OperationDefinition, _research, **query
     )
 
 
+def _profile_function_targets(definition: OperationDefinition, _research, **arguments) -> dict:
+    targets = arguments["targets"]
+    query = {**arguments, "targets": [asdict(target) for target in targets]}
+    return _execute_operation(
+        definition.prepare_command(arguments["repository_root"], targets),
+        ResponseContext(definition.operation, query),
+    )
+
+
 def _run_compact_duplicates(
     definition: OperationDefinition, request: ResearchRequest, context: OperationContext
 ) -> object:
@@ -956,6 +965,20 @@ OPERATION_CATALOG = (
         typed_invocation=_profile_function_target,
         compatibility=False,
     ),
+    OperationDefinition(
+        operation="python.function_profiles",
+        title="Profile selected Python functions",
+        description="Combine evidence for up to 16 exact tracked Python functions or methods.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter(
+                "targets", Annotated[list[FunctionTarget], Field(min_length=1, max_length=16)]
+            ),
+        ),
+        analyzer=profile_python_functions,
+        typed_invocation=_profile_function_targets,
+        compatibility=False,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -1005,12 +1028,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_design_snapshots",
         "Snapshot selected Python functions",
         "Snapshot 1–16 exact functions from working-tree bytes or one resolved Git commit.",
-    ),
-    _TypedToolDescriptor(
-        "python.function_profiles",
-        "python_function_profiles",
-        "Profile selected Python functions",
-        "Combine evidence for up to 16 exact tracked Python functions or methods.",
     ),
     _TypedToolDescriptor(
         "python.class_profile",
@@ -1353,21 +1370,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.function_profile")
 
-    @read_only_tool(_typed_tool("python.function_profiles"))
-    def python_function_profiles(
-        repository_root: str,
-        targets: Annotated[list[FunctionTarget], Field(min_length=1, max_length=16)],
-    ) -> dict:
-        """Profile exact functions by repository-relative path and qualified name."""
-        operation = _typed_tool("python.function_profiles").operation
-        query = {
-            "repository_root": repository_root,
-            "targets": [asdict(target) for target in targets],
-        }
-        return _execute_operation(
-            RepositoryCommand.prepare(repository_root, profile_python_functions, targets),
-            ResponseContext(operation, query),
-        )
+    register_catalog_tool("python.function_profiles")
 
     @read_only_tool(_typed_tool("python.class_profile"))
     def python_class_profile(
