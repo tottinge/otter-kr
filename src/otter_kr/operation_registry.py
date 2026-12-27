@@ -130,11 +130,11 @@ class BoundedPairQuery:
         right_path: str | None,
         since_unix_time: int | None,
         limit: int | None,
+        *,
+        operation: str,
     ) -> BoundedPairQuery:
         if left_path is None or right_path is None:
-            raise InvalidOperationQuery(
-                "left_path and right_path are required for git.cochange.pair."
-            )
+            raise InvalidOperationQuery(f"left_path and right_path are required for {operation}.")
         if left_path == right_path:
             raise InvalidOperationQuery("left_path and right_path must be different files.")
         if not all(_is_repository_relative_file_path(path) for path in (left_path, right_path)):
@@ -142,8 +142,15 @@ class BoundedPairQuery:
         return cls(
             left_path,
             right_path,
-            HistoryBounds(since_unix_time, limit, operation="git.cochange.pair"),
+            HistoryBounds(since_unix_time, limit, operation=operation),
         )
+
+    def arguments(self) -> dict[str, str | int]:
+        return {
+            "left_path": self.left_path,
+            "right_path": self.right_path,
+            **self.bounds.arguments(),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,49 +421,6 @@ class BoundedPathOperationSpec:
             ),
             term=query.path,
             **arguments,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class BoundedPairOperationSpec:
-    analyzer: Callable[..., object]
-
-    def execute(
-        self,
-        request: ResearchRequest,
-        context: OperationContext,
-    ) -> object:
-        """Admit and run a bounded pair-of-paths query."""
-        try:
-            query = BoundedPairQuery.create(
-                request.left_path,
-                request.right_path,
-                request.since_unix_time,
-                request.limit,
-            )
-        except ValueError as error:
-            return context.reject(
-                request.operation,
-                request.repository_root,
-                str(error),
-                since_unix_time=request.since_unix_time,
-                limit=request.limit,
-                left_path=request.left_path,
-                right_path=request.right_path,
-            )
-        arguments = query.bounds.arguments()
-        return context.run(
-            request.operation,
-            RepositoryCommand.prepare(
-                request.repository_root,
-                self.analyzer,
-                left_path=query.left_path,
-                right_path=query.right_path,
-                **arguments,
-            ),
-            **arguments,
-            left_path=query.left_path,
-            right_path=query.right_path,
         )
 
 

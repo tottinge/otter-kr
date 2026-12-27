@@ -26,7 +26,7 @@ from otter_kr.git_topic_walk import walk_topic_history
 from otter_kr.operation_catalog import OperationDefinition, OperationParameter
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
-    BoundedPairOperationSpec,
+    BoundedPairQuery,
     BoundedPathOperationSpec,
     BoundedTermOperationSpec,
     CarrierGuardsOperationSpec,
@@ -116,11 +116,27 @@ def _run_compact_duplicates(
 def _run_bounded_catalog(
     definition: OperationDefinition, request: ResearchRequest, context: OperationContext
 ) -> object:
-    arguments = {parameter.name: value for parameter, value in definition.request_values(request)}
+    arguments = definition.request_arguments(request)
     return context.bounded(
         request.operation,
         RepositoryCommand.prepare(request.repository_root, definition.analyzer, **arguments),
         **arguments,
+    )
+
+
+def _run_pair_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    arguments = definition.request_arguments(request)
+    try:
+        query = BoundedPairQuery.create(**arguments, operation=definition.operation)
+    except ValueError as error:
+        return context.reject(request.operation, request.repository_root, str(error), **arguments)
+    admitted = query.arguments()
+    return context.run(
+        request.operation,
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer, **admitted),
+        **admitted,
     )
 
 
@@ -185,6 +201,24 @@ OPERATION_CATALOG = (
             repository, history=GitCliHistory(), **bounds
         ),
         compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.cochange.pair",
+        title="Compare two co-changing files",
+        description=(
+            "Compare co-change evidence for two repository-relative paths within bounded history."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("left_path", str),
+            OperationParameter("right_path", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, **query: collect_pair_cochange(
+            repository, changes=GitCliHistory(), **query
+        ),
+        compatibility_execution=_run_pair_catalog,
     ),
 )
 
@@ -333,21 +367,6 @@ OPERATION_REGISTRY = OperationRegistry(
             ),
             term_message="A carrier name is required for python.external_field_rules.history.",
         ),
-        "git.cochange.pair": BoundedPairOperationSpec(
-            lambda repository,
-            *,
-            left_path,
-            right_path,
-            since_unix_time,
-            limit: collect_pair_cochange(
-                repository,
-                left_path,
-                right_path,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                changes=GitCliHistory(),
-            ),
-        ),
         "python.names": OperationSpec(
             find_names, requires_term=True, term_message="A term is required for python.names."
         ),
@@ -420,12 +439,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_names",
         "Find Python names",
         "Find definitions and uses of a Python symbol in a repository.",
-    ),
-    _TypedToolDescriptor(
-        "git.cochange.pair",
-        "git_cochange_pair",
-        "Compare two co-changing files",
-        "Compare co-change evidence for two repository-relative paths within bounded history.",
     ),
     _TypedToolDescriptor(
         "python.imports",
@@ -948,23 +961,7 @@ def create_server() -> FastMCP:
         """Find definitions and uses of a Python symbol in a repository."""
         return research(repository_root, _typed_tool("python.names").operation, term=term)
 
-    @read_only_tool(_typed_tool("git.cochange.pair"))
-    def git_cochange_pair(
-        repository_root: str,
-        left_path: str,
-        right_path: str,
-        since_unix_time: int,
-        limit: int,
-    ) -> dict:
-        """Compare co-change evidence for two repository-relative paths within bounded history."""
-        return research(
-            repository_root,
-            _typed_tool("git.cochange.pair").operation,
-            left_path=left_path,
-            right_path=right_path,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.cochange.pair")
 
     @read_only_tool(_typed_tool("python.imports"))
     def python_imports(repository_root: str) -> dict:

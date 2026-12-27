@@ -99,6 +99,9 @@ class OperationDefinition:
             if parameter.name != "repository_root":
                 yield parameter, getattr(request, parameter.compatibility_key)
 
+    def request_arguments(self, request: ResearchRequest) -> dict[str, object]:
+        return {parameter.name: value for parameter, value in self.request_values(request)}
+
     def bind(self, request: ResearchRequest) -> tuple[dict[str, object], dict[str, object]]:
         """Admit parameter values and derive their analyzer and compatibility names."""
         arguments = {}

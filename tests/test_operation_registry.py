@@ -1,10 +1,10 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
-    BoundedPairOperationSpec,
     BoundedPairQuery,
     BoundedPathOperationSpec,
     BoundedPathQuery,
@@ -104,7 +104,7 @@ def test_research_request_develops_the_transport_argument_boundary() -> None:
 
 
 def test_bounded_pair_query_develops_its_validation_boundary() -> None:
-    query = BoundedPairQuery.create("src/a.py", "src/b.py", 1, 2)
+    query = BoundedPairQuery.create("src/a.py", "src/b.py", 1, 2, operation="git.cochange.pair")
 
     assert (query.left_path, query.right_path) == ("src/a.py", "src/b.py")
     assert query.bounds.arguments() == {"since_unix_time": 1, "limit": 2}
@@ -179,7 +179,7 @@ def test_bounded_path_operation_spec_binds_normalized_path() -> None:
     assert spec.execute(request, execution_context(runner)) == (Path("/repo"), "src/a.py", 1, 2)
 
 
-def test_bounded_pair_operation_spec_binds_paths_to_analyzer() -> None:
+def test_registered_pair_operation_binds_paths_to_analyzer() -> None:
     def analyzer(repository, *, left_path, right_path, since_unix_time, limit):
         return repository, left_path, right_path, since_unix_time, limit
 
@@ -194,7 +194,8 @@ def test_bounded_pair_operation_spec_binds_paths_to_analyzer() -> None:
         since_unix_time=1,
         limit=2,
     )
-    result = BoundedPairOperationSpec(analyzer).execute(request, execution_context(run))
+    specification = replace(OPERATION_REGISTRY.find("git.cochange.pair"), analyzer=analyzer)
+    result = specification.execute(request, execution_context(run))
 
     assert result == (Path("/repo"), "src/a.py", "src/b.py", 1, 2)
 
@@ -437,7 +438,6 @@ def test_registry_admits_bounded_topic_operations() -> None:
     assert isinstance(
         OPERATION_REGISTRY.find("python.variable_cluster"), VariableClusterOperationSpec
     )
-    assert isinstance(OPERATION_REGISTRY.find("git.cochange.pair"), BoundedPairOperationSpec)
 
 
 @pytest.mark.parametrize(
@@ -452,7 +452,7 @@ def test_registry_admits_bounded_topic_operations() -> None:
 )
 def test_pair_query_preserves_path_then_bounds_admission(left, right, since, limit, message):
     with pytest.raises(InvalidOperationQuery) as rejected:
-        BoundedPairQuery.create(left, right, since, limit)
+        BoundedPairQuery.create(left, right, since, limit, operation="git.cochange.pair")
 
     assert str(rejected.value) == message
 
@@ -493,7 +493,9 @@ def admit_file_path(request):
                 path_message="invalid path",
             ).path
         if request.param == "pair":
-            return BoundedPairQuery.create(path, "other.py", 1, 2).left_path
+            return BoundedPairQuery.create(
+                path, "other.py", 1, 2, operation="git.cochange.pair"
+            ).left_path
 
         def analyzer(repository, *, paths, since_unix_time, limit):
             assert (since_unix_time, limit) == (1, 2)
