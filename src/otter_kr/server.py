@@ -97,6 +97,19 @@ def _compare_supplied_reports(definition: OperationDefinition, _research, **repo
     return response.success(data)
 
 
+def _measure_structure(definition: OperationDefinition, _research, **query) -> dict:
+    response = ResponseContext(definition.operation, query)
+    measure = query["measure"]
+    if supports_structural_measure(measure):
+        return _execute_operation(
+            definition.prepare_command(query["repository_root"], measure), response
+        )
+    return response.reject(
+        "unsupported_measure",
+        f"Structural complexity measure '{measure}' is not admitted yet.",
+    )
+
+
 def _run_compact_duplicates(
     definition: OperationDefinition, request: ResearchRequest, context: OperationContext
 ) -> object:
@@ -905,6 +918,18 @@ OPERATION_CATALOG = (
         analyzer=analyze_python_complexity,
         value_error_policy=propagate_value_error,
     ),
+    OperationDefinition(
+        operation="python.structural_complexity",
+        title="Measure Python structural complexity",
+        description="Count operands, operations, or structural paths in tracked Python functions.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("measure", str),
+        ),
+        analyzer=analyze_python_structural_complexity,
+        typed_invocation=_measure_structure,
+        compatibility=False,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -972,12 +997,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_class_profile",
         "Profile an exact Python class",
         "Report declared-field density and bounded direct method profiles for one tracked class.",
-    ),
-    _TypedToolDescriptor(
-        "python.structural_complexity",
-        "python_structural_complexity",
-        "Measure Python structural complexity",
-        "Count operands, operations, or structural paths in tracked Python functions.",
     ),
     _TypedToolDescriptor(
         "git.snapshot",
@@ -1368,22 +1387,7 @@ def create_server() -> FastMCP:
             ResponseContext(operation, query),
         )
 
-    @read_only_tool(_typed_tool("python.structural_complexity"))
-    def python_structural_complexity(repository_root: str, measure: str) -> dict:
-        """Count operands, operations, or structural paths in tracked Python functions."""
-        operation = _typed_tool("python.structural_complexity").operation
-        query = {"repository_root": repository_root, "measure": measure}
-        if supports_structural_measure(measure):
-            return _execute_operation(
-                RepositoryCommand.prepare(
-                    repository_root, analyze_python_structural_complexity, measure
-                ),
-                ResponseContext(operation, query),
-            )
-        return ResponseContext(operation, query).reject(
-            "unsupported_measure",
-            f"Structural complexity measure '{measure}' is not admitted yet.",
-        )
+    register_catalog_tool("python.structural_complexity")
 
     register_catalog_tool("python.literals")
 
