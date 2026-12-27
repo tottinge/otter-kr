@@ -184,11 +184,16 @@ class LineOriginsQuery:
 
     @classmethod
     def create(
-        cls, revision: str | None, path: str | None, lines: list[int] | None
+        cls,
+        revision: str | None,
+        path: str | None,
+        lines: list[int] | tuple[int, ...] | None,
+        *,
+        operation: str,
     ) -> LineOriginsQuery:
         if revision is None or path is None or not lines:
             raise InvalidOperationQuery(
-                "term, path, and at least one line are required for git.line_origins."
+                f"term, path, and at least one line are required for {operation}."
             )
         return cls(revision, path, tuple(lines))
 
@@ -399,29 +404,6 @@ class BoundedPathOperationSpec:
             ),
             term=query.path,
             **arguments,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class LineOriginsOperationSpec:
-    analyzer: object
-
-    def execute(
-        self,
-        request: ResearchRequest,
-        context: OperationContext,
-    ) -> object:
-        """Admit and run a line-origins query object."""
-        try:
-            query = LineOriginsQuery.create(request.term, request.path, list(request.lines or ()))
-        except ValueError as error:
-            return context.reject(
-                request.operation, request.repository_root, str(error), term=request.term
-            )
-        return context.run(
-            request.operation,
-            RepositoryCommand.prepare(request.repository_root, self.analyzer, query),
-            term=query.revision,
         )
 
 

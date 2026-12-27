@@ -14,7 +14,6 @@ from otter_kr.operation_registry import (
     InvalidOperationQuery,
     LifecycleOperationSpec,
     LifecycleQuery,
-    LineOriginsOperationSpec,
     LineOriginsQuery,
     OperationContext,
     OperationRegistry,
@@ -199,7 +198,7 @@ def test_registered_pair_operation_binds_paths_to_analyzer() -> None:
     assert result == (Path("/repo"), "src/a.py", "src/b.py", 1, 2)
 
 
-def test_line_origins_operation_spec_owns_query_admission() -> None:
+def test_registered_line_origins_owns_query_admission() -> None:
     calls = []
 
     def analyzer(repository, query):
@@ -212,7 +211,8 @@ def test_line_origins_operation_spec_owns_query_admission() -> None:
     request = ResearchRequest.create(
         "/repo", "git.line_origins", term="HEAD", path="src/a.py", lines=[3, 5]
     )
-    result = LineOriginsOperationSpec(analyzer).execute(request, execution_context(runner))
+    specification = replace(OPERATION_REGISTRY.find("git.line_origins"), analyzer=analyzer)
+    result = specification.execute(request, execution_context(runner))
 
     assert result == "ran"
     assert calls == [
@@ -373,7 +373,7 @@ def test_operation_spec_rejects_missing_term_using_its_envelope_policy() -> None
 
 
 def test_line_origins_query_develops_its_validation_boundary() -> None:
-    query = LineOriginsQuery.create("HEAD", "src/a.py", [1, 2])
+    query = LineOriginsQuery.create("HEAD", "src/a.py", [1, 2], operation="git.line_origins")
 
     assert query == LineOriginsQuery("HEAD", "src/a.py", (1, 2))
 
@@ -433,7 +433,6 @@ def test_registry_admits_bounded_topic_operations() -> None:
     assert isinstance(OPERATION_REGISTRY.find("git.branch_additions"), BoundedPathOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("python.object_lifecycle"), LifecycleOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("python.carrier_guards"), CarrierGuardsOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.line_origins"), LineOriginsOperationSpec)
     assert isinstance(
         OPERATION_REGISTRY.find("python.variable_cluster"), VariableClusterOperationSpec
     )

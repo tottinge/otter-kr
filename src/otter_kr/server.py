@@ -33,7 +33,7 @@ from otter_kr.operation_registry import (
     HistoryBounds,
     InvalidOperationQuery,
     LifecycleOperationSpec,
-    LineOriginsOperationSpec,
+    LineOriginsQuery,
     OperationContext,
     OperationRegistry,
     OperationSpec,
@@ -158,6 +158,24 @@ def _run_path_list_catalog(
     )
 
 
+def _run_line_origins_catalog(
+    definition: OperationDefinition, request: ResearchRequest, context: OperationContext
+) -> object:
+    try:
+        query = LineOriginsQuery.create(
+            **definition.request_arguments(request), operation=definition.operation
+        )
+    except ValueError as error:
+        return context.reject(
+            request.operation, request.repository_root, str(error), term=request.term
+        )
+    return context.run(
+        request.operation,
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer, query),
+        term=query.revision,
+    )
+
+
 OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.inventory",
@@ -250,6 +268,30 @@ OPERATION_CATALOG = (
         ),
         analyzer=collect_review_packet,
         compatibility_execution=_run_path_list_catalog,
+    ),
+    OperationDefinition(
+        operation="git.line_origins",
+        title="Find Git line origins",
+        description=(
+            "Find line origins at a Git revision for a repository-relative path and line list."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("revision", str, compatibility_name="term"),
+            OperationParameter("path", str),
+            OperationParameter("lines", list[int]),
+        ),
+        analyzer=lambda repository, query: {
+            "revision": query.revision,
+            "path": query.path,
+            "origins": [
+                asdict(origin)
+                for origin in GitCliHistory().line_origins(
+                    repository, query.path, query.revision, query.lines
+                )
+            ],
+        },
+        compatibility_execution=_run_line_origins_catalog,
     ),
 )
 
@@ -354,29 +396,6 @@ OPERATION_REGISTRY = OperationRegistry(
             term_message="A Python file path is required for git.branch_additions.",
             path_message="path must be a repository-relative path without '..'.",
         ),
-        "git.line_origins": LineOriginsOperationSpec(
-            lambda repository, query: {
-                "revision": query.revision,
-                "path": query.path,
-                "origins": [
-                    origin.__dict__
-                    if hasattr(origin, "__dict__")
-                    else {
-                        "path": origin.path,
-                        "line": origin.line,
-                        "text": origin.text,
-                        "origin_commit": origin.origin_commit,
-                        "status": origin.status,
-                        "revision": origin.revision,
-                        "source_line": origin.source_line,
-                        "source_span": origin.source_span,
-                    }
-                    for origin in GitCliHistory().line_origins(
-                        repository, query.path, query.revision, query.lines
-                    )
-                ],
-            }
-        ),
         "python.variable_cluster": VariableClusterOperationSpec(
             cluster_analyzer=find_variable_cluster,
             occurrence_analyzer=find_variable_occurrences,
@@ -458,12 +477,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "git.line_origins",
-        "git_line_origins",
-        "Find Git line origins",
-        "Find line origins at a Git revision for a repository-relative path and line list.",
-    ),
     _TypedToolDescriptor(
         "python.names",
         "python_names",
@@ -964,21 +977,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("git.history")
 
-    @read_only_tool(_typed_tool("git.line_origins"))
-    def git_line_origins(
-        repository_root: str,
-        revision: str,
-        path: str,
-        lines: list[int],
-    ) -> dict:
-        """Find line origins at a Git revision for a repository-relative path and line list."""
-        return research(
-            repository_root,
-            _typed_tool("git.line_origins").operation,
-            term=revision,
-            path=path,
-            lines=lines,
-        )
+    register_catalog_tool("git.line_origins")
 
     @read_only_tool(_typed_tool("python.names"))
     def python_names(repository_root: str, term: str) -> dict:
