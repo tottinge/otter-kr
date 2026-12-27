@@ -7,7 +7,6 @@ from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairQuery,
     BoundedPathQuery,
-    BoundedTermOperationSpec,
     CarrierGuardsQuery,
     InvalidOperationQuery,
     LifecycleQuery,
@@ -135,7 +134,7 @@ def test_bounded_operation_spec_owns_its_execution_shape() -> None:
     assert calls == [("git.history", (Path("/repo"), 1, 2), {"since_unix_time": 1, "limit": 2})]
 
 
-def test_bounded_term_operation_spec_binds_term_after_admission() -> None:
+def test_registered_bounded_term_binds_term_after_admission() -> None:
     def analyzer(repository, term, *, since_unix_time, limit):
         return repository, term, since_unix_time, limit
 
@@ -146,7 +145,7 @@ def test_bounded_term_operation_spec_binds_term_after_admission() -> None:
         return message
 
     context = execution_context(runner, reject=reject)
-    spec = BoundedTermOperationSpec(analyzer, "commit required")
+    spec = replace(OPERATION_REGISTRY.find("git.topic_walk"), analyzer=analyzer)
     request = ResearchRequest.create(
         "/repo", "git.topic_walk", term="HEAD", since_unix_time=1, limit=2
     )
@@ -154,7 +153,7 @@ def test_bounded_term_operation_spec_binds_term_after_admission() -> None:
     assert spec.execute(request, context) == (Path("/repo"), "HEAD", 1, 2)
     assert (
         spec.execute(ResearchRequest.create("/repo", "git.topic_walk"), context)
-        == "commit required"
+        == "A commit reference is required for git.topic_walk."
     )
 
 
@@ -410,14 +409,6 @@ def test_carrier_guards_query_develops_its_path_boundary() -> None:
 def test_registry_admits_bounded_topic_operations() -> None:
     assert OPERATION_REGISTRY.find("git.topic") is not None
     assert OPERATION_REGISTRY.find("git.topic_hunks") is not None
-    assert isinstance(OPERATION_REGISTRY.find("git.topic_walk"), BoundedTermOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.topic_family"), BoundedTermOperationSpec)
-    assert isinstance(
-        OPERATION_REGISTRY.find("python.neighborhood.historical"), BoundedTermOperationSpec
-    )
-    assert isinstance(
-        OPERATION_REGISTRY.find("python.term_change_evidence"), BoundedTermOperationSpec
-    )
     assert isinstance(
         OPERATION_REGISTRY.find("python.representation_inventory"), BoundedOperationSpec
     )

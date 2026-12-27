@@ -316,34 +316,6 @@ def validate_compact_detail(value: object, parameter: str, operation: str) -> ob
 
 
 @dataclass(frozen=True, slots=True)
-class BoundedTermOperationSpec:
-    analyzer: Callable[..., object]
-    term_message: str
-
-    def execute(
-        self,
-        request: ResearchRequest,
-        context: OperationContext,
-    ) -> object:
-        """Run this bounded term operation through shared query handling."""
-        if request.term is None:
-            return context.reject(request.operation, request.repository_root, self.term_message)
-        return context.bounded(
-            request.operation,
-            RepositoryCommand.prepare(
-                request.repository_root,
-                self.analyzer,
-                request.term,
-                since_unix_time=request.since_unix_time,
-                limit=request.limit,
-            ),
-            term=request.term,
-            since_unix_time=request.since_unix_time,
-            limit=request.limit,
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class BoundedOperationSpec:
     analyzer: object
 

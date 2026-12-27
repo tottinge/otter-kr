@@ -29,7 +29,6 @@ from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairQuery,
     BoundedPathQuery,
-    BoundedTermOperationSpec,
     CarrierGuardsQuery,
     HistoryBounds,
     InvalidOperationQuery,
@@ -122,6 +121,28 @@ def _run_bounded_catalog(
     return context.bounded(
         request.operation,
         RepositoryCommand.prepare(request.repository_root, definition.analyzer, **arguments),
+        **arguments,
+    )
+
+
+def _run_bounded_term_catalog(
+    definition: OperationDefinition,
+    request: ResearchRequest,
+    context: OperationContext,
+    *,
+    term_message: str,
+) -> object:
+    arguments = definition.request_arguments(request)
+    selector = next(
+        parameter for parameter in definition.parameters if parameter.compatibility_key == "term"
+    )
+    term = arguments.pop(selector.name)
+    if term is None:
+        return context.reject(request.operation, request.repository_root, term_message)
+    return context.bounded(
+        request.operation,
+        RepositoryCommand.prepare(request.repository_root, definition.analyzer, term, **arguments),
+        term=term,
         **arguments,
     )
 
@@ -521,6 +542,112 @@ OPERATION_CATALOG = (
             path_message="path must be a repository-relative path without '..'.",
         ),
     ),
+    OperationDefinition(
+        operation="git.topic_walk",
+        title="Walk a Git topic",
+        description="Walk bounded history related to a commit topic.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("commit", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=walk_topic_history,
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A commit reference is required for git.topic_walk.",
+        ),
+    ),
+    OperationDefinition(
+        operation="git.topic_family",
+        title="Find a Git topic family",
+        description="Find bounded history in a commit topic family.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("commit", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=collect_topic_family,
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A commit reference is required for git.topic_family.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.term_change_evidence",
+        title="Find Python term change evidence",
+        description="Find bounded Git change evidence for a Python term.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("term", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=collect_term_change_evidence,
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A term is required.",
+        ),
+    ),
+    OperationDefinition(
+        operation="git.review_packet.revision",
+        title="Build a revision review packet",
+        description="Build a bounded review packet for a commit revision.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("revision", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, tip_sha, *, since_unix_time, limit: collect_review_packet(
+            repository,
+            tip_sha=tip_sha,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        ),
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A commit reference is required for git.review_packet.revision.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.external_field_rules.history",
+        title="Find historical external field rules",
+        description="Find bounded historical external field rules for a Python carrier.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, carrier, *, since_unix_time, limit: find_external_field_rules(
+            repository,
+            carrier,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        ),
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A carrier name is required for python.external_field_rules.history.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.neighborhood.historical",
+        title="Find a historical Python neighborhood",
+        description="Find a bounded historical Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=find_historical_neighborhood,
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A seed is required for python.neighborhood.historical.",
+        ),
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -537,31 +664,10 @@ OPERATION_REGISTRY = OperationRegistry(
             term_message="A commit reference is required for git.topic_hunks.",
             echo_unused_query_fields=False,
         ),
-        "git.topic_walk": BoundedTermOperationSpec(
-            walk_topic_history,
-            term_message="A commit reference is required for git.topic_walk.",
-        ),
-        "git.topic_family": BoundedTermOperationSpec(
-            collect_topic_family,
-            term_message="A commit reference is required for git.topic_family.",
-        ),
-        "python.term_change_evidence": BoundedTermOperationSpec(
-            collect_term_change_evidence,
-            term_message="A term is required.",
-        ),
         "python.representation_inventory": BoundedOperationSpec(
             collect_representation_inventory,
         ),
         "git.review_packet": BoundedOperationSpec(collect_review_packet),
-        "git.review_packet.revision": BoundedTermOperationSpec(
-            lambda repository, tip_sha, *, since_unix_time, limit: collect_review_packet(
-                repository,
-                tip_sha=tip_sha,
-                since_unix_time=since_unix_time,
-                limit=limit,
-            ),
-            term_message="A commit reference is required for git.review_packet.revision.",
-        ),
         "git.snapshot": BoundedOperationSpec(
             lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
                 repository,
@@ -599,15 +705,6 @@ OPERATION_REGISTRY = OperationRegistry(
             requires_term=True,
             term_message="A carrier name is required for python.external_field_rules.",
         ),
-        "python.external_field_rules.history": BoundedTermOperationSpec(
-            lambda repository, carrier, *, since_unix_time, limit: find_external_field_rules(
-                repository,
-                carrier,
-                since_unix_time=since_unix_time,
-                limit=limit,
-            ),
-            term_message="A carrier name is required for python.external_field_rules.history.",
-        ),
         "python.names": OperationSpec(
             find_names, requires_term=True, term_message="A term is required for python.names."
         ),
@@ -615,10 +712,6 @@ OPERATION_REGISTRY = OperationRegistry(
             find_structural_neighborhood,
             requires_term=True,
             term_message="A seed is required for python.neighborhood.structural.",
-        ),
-        "python.neighborhood.historical": BoundedTermOperationSpec(
-            find_historical_neighborhood,
-            term_message="A seed is required for python.neighborhood.historical.",
         ),
         "python.neighborhood.behavioral": OperationSpec(
             find_behavioral_neighborhood,
@@ -787,24 +880,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Collect changed hunks for a commit topic.",
     ),
     _TypedToolDescriptor(
-        "git.topic_walk",
-        "git_topic_walk",
-        "Walk a Git topic",
-        "Walk bounded history related to a commit topic.",
-    ),
-    _TypedToolDescriptor(
-        "git.topic_family",
-        "git_topic_family",
-        "Find a Git topic family",
-        "Find bounded history in a commit topic family.",
-    ),
-    _TypedToolDescriptor(
-        "python.term_change_evidence",
-        "python_term_change_evidence",
-        "Find Python term change evidence",
-        "Find bounded Git change evidence for a Python term.",
-    ),
-    _TypedToolDescriptor(
         "python.representation_inventory",
         "python_representation_inventory",
         "Inventory Python representations",
@@ -817,34 +892,16 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Build a bounded review packet for a repository.",
     ),
     _TypedToolDescriptor(
-        "git.review_packet.revision",
-        "git_review_packet_revision",
-        "Build a revision review packet",
-        "Build a bounded review packet for a commit revision.",
-    ),
-    _TypedToolDescriptor(
         "python.external_field_rules",
         "python_external_field_rules",
         "Find external field rules",
         "Find external field rules for a Python carrier.",
     ),
     _TypedToolDescriptor(
-        "python.external_field_rules.history",
-        "python_external_field_rules_history",
-        "Find historical external field rules",
-        "Find bounded historical external field rules for a Python carrier.",
-    ),
-    _TypedToolDescriptor(
         "python.neighborhood.structural",
         "python_neighborhood_structural",
         "Find a structural Python neighborhood",
         "Find the structural Python neighborhood around a seed.",
-    ),
-    _TypedToolDescriptor(
-        "python.neighborhood.historical",
-        "python_neighborhood_historical",
-        "Find a historical Python neighborhood",
-        "Find a bounded historical Python neighborhood around a seed.",
     ),
     _TypedToolDescriptor(
         "python.neighborhood.behavioral",
@@ -1336,42 +1393,11 @@ def create_server() -> FastMCP:
         """Collect changed hunks for a commit topic."""
         return research(repository_root, _typed_tool("git.topic_hunks").operation, term=commit)
 
-    @read_only_tool(_typed_tool("git.topic_walk"))
-    def git_topic_walk(repository_root: str, commit: str, since_unix_time: int, limit: int) -> dict:
-        """Walk bounded history related to a commit topic."""
-        return research(
-            repository_root,
-            _typed_tool("git.topic_walk").operation,
-            term=commit,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.topic_walk")
 
-    @read_only_tool(_typed_tool("git.topic_family"))
-    def git_topic_family(
-        repository_root: str, commit: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Find bounded history in a commit topic family."""
-        return research(
-            repository_root,
-            _typed_tool("git.topic_family").operation,
-            term=commit,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.topic_family")
 
-    @read_only_tool(_typed_tool("python.term_change_evidence"))
-    def python_term_change_evidence(
-        repository_root: str, term: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Find bounded Git change evidence for a Python term."""
-        return research(
-            repository_root,
-            _typed_tool("python.term_change_evidence").operation,
-            term=term,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("python.term_change_evidence")
 
     @read_only_tool(_typed_tool("python.representation_inventory"))
     def python_representation_inventory(
@@ -1399,18 +1425,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("git.review_packet.files")
 
-    @read_only_tool(_typed_tool("git.review_packet.revision"))
-    def git_review_packet_revision(
-        repository_root: str, revision: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Build a bounded review packet for a commit revision."""
-        return research(
-            repository_root,
-            _typed_tool("git.review_packet.revision").operation,
-            term=revision,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.review_packet.revision")
 
     register_catalog_tool("git.cochange.file")
 
@@ -1429,18 +1444,7 @@ def create_server() -> FastMCP:
             repository_root, _typed_tool("python.external_field_rules").operation, term=carrier
         )
 
-    @read_only_tool(_typed_tool("python.external_field_rules.history"))
-    def python_external_field_rules_history(
-        repository_root: str, carrier: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Find bounded historical external field rules for a Python carrier."""
-        return research(
-            repository_root,
-            _typed_tool("python.external_field_rules.history").operation,
-            term=carrier,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("python.external_field_rules.history")
 
     register_catalog_tool("python.neighborhood")
 
@@ -1451,18 +1455,7 @@ def create_server() -> FastMCP:
             repository_root, _typed_tool("python.neighborhood.structural").operation, term=seed
         )
 
-    @read_only_tool(_typed_tool("python.neighborhood.historical"))
-    def python_neighborhood_historical(
-        repository_root: str, seed: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Find a bounded historical Python neighborhood around a seed."""
-        return research(
-            repository_root,
-            _typed_tool("python.neighborhood.historical").operation,
-            term=seed,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("python.neighborhood.historical")
 
     @read_only_tool(_typed_tool("python.neighborhood.behavioral"))
     def python_neighborhood_behavioral(repository_root: str, seed: str) -> dict:
