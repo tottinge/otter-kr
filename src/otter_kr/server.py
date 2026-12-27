@@ -28,7 +28,7 @@ from otter_kr.operation_catalog import OperationDefinition, OperationParameter
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairQuery,
-    BoundedPathOperationSpec,
+    BoundedPathQuery,
     BoundedTermOperationSpec,
     CarrierGuardsQuery,
     HistoryBounds,
@@ -139,6 +139,39 @@ def _run_pair_catalog(
         request.operation,
         RepositoryCommand.prepare(request.repository_root, definition.analyzer, **admitted),
         **admitted,
+    )
+
+
+def _run_bounded_path_catalog(
+    definition: OperationDefinition,
+    request: ResearchRequest,
+    context: OperationContext,
+    *,
+    term_message: str,
+    path_message: str,
+) -> object:
+    arguments = definition.request_arguments(request)
+    path = arguments.pop("path")
+    metadata = {"term": path, **arguments}
+    try:
+        query = BoundedPathQuery.create(
+            path,
+            **arguments,
+            operation=definition.operation,
+            term_message=term_message,
+            path_message=path_message,
+        )
+    except ValueError as error:
+        return context.reject(request.operation, request.repository_root, str(error), **metadata)
+    return context.run(
+        request.operation,
+        RepositoryCommand.prepare(
+            request.repository_root,
+            definition.analyzer,
+            path=query.path,
+            **query.bounds.arguments(),
+        ),
+        **metadata,
     )
 
 
@@ -422,6 +455,72 @@ OPERATION_CATALOG = (
         ),
         compatibility_execution=_run_variable_catalog,
     ),
+    OperationDefinition(
+        operation="git.review_packet.file",
+        title="Build a file review packet",
+        description="Build a bounded review packet focused on one repository-relative file.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, path, *, since_unix_time, limit: collect_review_packet(
+            repository, path=path, since_unix_time=since_unix_time, limit=limit
+        ),
+        compatibility_execution=partial(
+            _run_bounded_path_catalog,
+            term_message="A Python file path is required for git.review_packet.file.",
+            path_message="path must be a repository-relative path without '..'.",
+        ),
+    ),
+    OperationDefinition(
+        operation="git.cochange.file",
+        title="Inspect file co-change",
+        description="Find bounded co-change relationships for one repository-relative file.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, path, *, since_unix_time, limit: collect_scoped_cochange(
+            repository,
+            path,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=partial(
+            _run_bounded_path_catalog,
+            term_message="A focus file term is required for git.cochange.file.",
+            path_message="focus_path must be repository-relative.",
+        ),
+    ),
+    OperationDefinition(
+        operation="git.branch_additions",
+        title="Inspect branch additions",
+        description="Find bounded branch additions for one repository-relative file.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, path, *, since_unix_time, limit: collect_branch_additions(
+            repository,
+            path,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            history=GitCliHistory(),
+            patches=GitCliHistory(),
+        ),
+        compatibility_execution=partial(
+            _run_bounded_path_catalog,
+            term_message="A Python file path is required for git.branch_additions.",
+            path_message="path must be a repository-relative path without '..'.",
+        ),
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -454,13 +553,6 @@ OPERATION_REGISTRY = OperationRegistry(
             collect_representation_inventory,
         ),
         "git.review_packet": BoundedOperationSpec(collect_review_packet),
-        "git.review_packet.file": BoundedPathOperationSpec(
-            lambda repository, path, *, since_unix_time, limit: collect_review_packet(
-                repository, path=path, since_unix_time=since_unix_time, limit=limit
-            ),
-            term_message="A Python file path is required for git.review_packet.file.",
-            path_message="path must be a repository-relative path without '..'.",
-        ),
         "git.review_packet.revision": BoundedTermOperationSpec(
             lambda repository, tip_sha, *, since_unix_time, limit: collect_review_packet(
                 repository,
@@ -501,29 +593,6 @@ OPERATION_REGISTRY = OperationRegistry(
                 limit=limit,
                 changes=GitCliHistory(),
             )
-        ),
-        "git.cochange.file": BoundedPathOperationSpec(
-            lambda repository, focus_path, *, since_unix_time, limit: collect_scoped_cochange(
-                repository,
-                focus_path,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                changes=GitCliHistory(),
-            ),
-            term_message="A focus file term is required for git.cochange.file.",
-            path_message="focus_path must be repository-relative.",
-        ),
-        "git.branch_additions": BoundedPathOperationSpec(
-            lambda repository, path, *, since_unix_time, limit: collect_branch_additions(
-                repository,
-                path,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                history=GitCliHistory(),
-                patches=GitCliHistory(),
-            ),
-            term_message="A Python file path is required for git.branch_additions.",
-            path_message="path must be a repository-relative path without '..'.",
         ),
         "python.external_field_rules": OperationSpec(
             find_external_field_rules,
@@ -748,28 +817,10 @@ _TYPED_TOOL_DESCRIPTORS = (
         "Build a bounded review packet for a repository.",
     ),
     _TypedToolDescriptor(
-        "git.review_packet.file",
-        "git_review_packet_file",
-        "Build a file review packet",
-        "Build a bounded review packet focused on one repository-relative file.",
-    ),
-    _TypedToolDescriptor(
         "git.review_packet.revision",
         "git_review_packet_revision",
         "Build a revision review packet",
         "Build a bounded review packet for a commit revision.",
-    ),
-    _TypedToolDescriptor(
-        "git.cochange.file",
-        "git_cochange_file",
-        "Inspect file co-change",
-        "Find bounded co-change relationships for one repository-relative file.",
-    ),
-    _TypedToolDescriptor(
-        "git.branch_additions",
-        "git_branch_additions",
-        "Inspect branch additions",
-        "Find bounded branch additions for one repository-relative file.",
     ),
     _TypedToolDescriptor(
         "python.external_field_rules",
@@ -1344,18 +1395,7 @@ def create_server() -> FastMCP:
             limit=limit,
         )
 
-    @read_only_tool(_typed_tool("git.review_packet.file"))
-    def git_review_packet_file(
-        repository_root: str, path: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Build a bounded review packet focused on one repository-relative file."""
-        return research(
-            repository_root,
-            _typed_tool("git.review_packet.file").operation,
-            term=path,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.review_packet.file")
 
     register_catalog_tool("git.review_packet.files")
 
@@ -1372,31 +1412,9 @@ def create_server() -> FastMCP:
             limit=limit,
         )
 
-    @read_only_tool(_typed_tool("git.cochange.file"))
-    def git_cochange_file(
-        repository_root: str, path: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Find bounded co-change relationships for one repository-relative file."""
-        return research(
-            repository_root,
-            _typed_tool("git.cochange.file").operation,
-            term=path,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.cochange.file")
 
-    @read_only_tool(_typed_tool("git.branch_additions"))
-    def git_branch_additions(
-        repository_root: str, path: str, since_unix_time: int, limit: int
-    ) -> dict:
-        """Find bounded branch additions for one repository-relative file."""
-        return research(
-            repository_root,
-            _typed_tool("git.branch_additions").operation,
-            term=path,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.branch_additions")
 
     register_catalog_tool("python.variable_cluster")
 

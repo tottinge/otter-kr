@@ -373,50 +373,6 @@ def validate_review_packet_paths(value: object, parameter: str, _operation: str)
     return value
 
 
-@dataclass(frozen=True, slots=True)
-class BoundedPathOperationSpec:
-    analyzer: Callable[..., object]
-    term_message: str
-    path_message: str
-
-    def execute(
-        self,
-        request: ResearchRequest,
-        context: OperationContext,
-    ) -> object:
-        """Admit and run a bounded repository-relative path query."""
-        try:
-            query = BoundedPathQuery.create(
-                request.term,
-                request.since_unix_time,
-                request.limit,
-                operation=request.operation,
-                term_message=self.term_message,
-                path_message=self.path_message,
-            )
-        except ValueError as error:
-            return context.reject(
-                request.operation,
-                request.repository_root,
-                str(error),
-                term=request.term,
-                since_unix_time=request.since_unix_time,
-                limit=request.limit,
-            )
-        arguments = query.bounds.arguments()
-        return context.run(
-            request.operation,
-            RepositoryCommand.prepare(
-                request.repository_root,
-                self.analyzer,
-                query.path,
-                **arguments,
-            ),
-            term=query.path,
-            **arguments,
-        )
-
-
 class RegisteredOperation(Protocol):
     def execute(self, request: ResearchRequest, context: OperationContext) -> object: ...
 

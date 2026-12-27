@@ -6,7 +6,6 @@ import pytest
 from otter_kr.operation_registry import (
     BoundedOperationSpec,
     BoundedPairQuery,
-    BoundedPathOperationSpec,
     BoundedPathQuery,
     BoundedTermOperationSpec,
     CarrierGuardsQuery,
@@ -159,7 +158,7 @@ def test_bounded_term_operation_spec_binds_term_after_admission() -> None:
     )
 
 
-def test_bounded_path_operation_spec_binds_normalized_path() -> None:
+def test_registered_bounded_path_binds_path() -> None:
     def analyzer(repository, path, *, since_unix_time, limit):
         return repository, path, since_unix_time, limit
 
@@ -169,7 +168,7 @@ def test_bounded_path_operation_spec_binds_normalized_path() -> None:
     request = ResearchRequest.create(
         "/repo", "git.cochange.file", term="src/a.py", since_unix_time=1, limit=2
     )
-    spec = BoundedPathOperationSpec(analyzer, "path required", "path invalid")
+    spec = replace(OPERATION_REGISTRY.find("git.cochange.file"), analyzer=analyzer)
 
     assert spec.execute(request, execution_context(runner)) == (Path("/repo"), "src/a.py", 1, 2)
 
@@ -427,8 +426,6 @@ def test_registry_admits_bounded_topic_operations() -> None:
     assert isinstance(OPERATION_REGISTRY.find("git.distributions"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.hotspots"), BoundedOperationSpec)
     assert isinstance(OPERATION_REGISTRY.find("git.cochange"), BoundedOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.cochange.file"), BoundedPathOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.branch_additions"), BoundedPathOperationSpec)
 
 
 @pytest.mark.parametrize(
