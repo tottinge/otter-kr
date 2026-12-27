@@ -817,6 +817,48 @@ OPERATION_CATALOG = (
             term_message="A term is required for python.tests.",
         ),
     ),
+    OperationDefinition(
+        operation="python.imports",
+        title="Find Python imports",
+        description="List imports, imported modules, and imported names in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=import_python,
+    ),
+    OperationDefinition(
+        operation="python.graph_topology",
+        title="Map Python import topology",
+        description="Build a deterministic Python import graph and report its topology.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=build_python_import_graph,
+    ),
+    OperationDefinition(
+        operation="python.literals",
+        title="Find repeated Python literals",
+        description="Find repeated literals in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=find_repeated_literals,
+    ),
+    OperationDefinition(
+        operation="python.groups",
+        title="Find repeated Python groups",
+        description="Find repeated code groups in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=find_repeated_groups,
+    ),
+    OperationDefinition(
+        operation="python.primitive_density",
+        title="Measure Python primitive density",
+        description="Measure annotated primitive versus specialized types in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=analyze_primitive_density,
+    ),
+    OperationDefinition(
+        operation="python.duplicates",
+        title="Find duplicate Python helpers",
+        description="Find duplicate helper implementations in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=find_duplicate_helpers,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -856,15 +898,9 @@ OPERATION_REGISTRY = OperationRegistry(
             repository_factory=GitRepository,
             value_error_policy=propagate_value_error,
         ),
-        "python.graph_topology": OperationSpec(build_python_import_graph),
-        "python.imports": OperationSpec(import_python),
         "python.complexity": OperationSpec(
             analyze_python_complexity, value_error_policy=propagate_value_error
         ),
-        "python.literals": OperationSpec(find_repeated_literals),
-        "python.groups": OperationSpec(find_repeated_groups),
-        "python.primitive_density": OperationSpec(analyze_primitive_density),
-        "python.duplicates": OperationSpec(find_duplicate_helpers),
     },
     {
         definition.operation: definition
@@ -883,18 +919,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "python.imports",
-        "python_imports",
-        "Find Python imports",
-        "List imports, imported modules, and imported names in tracked Python files.",
-    ),
-    _TypedToolDescriptor(
-        "python.graph_topology",
-        "python_graph_topology",
-        "Map Python import topology",
-        "Build a deterministic Python import graph and report its topology.",
-    ),
     _TypedToolDescriptor(
         "python.complexity",
         "python_complexity",
@@ -936,30 +960,6 @@ _TYPED_TOOL_DESCRIPTORS = (
         "python_structural_complexity",
         "Measure Python structural complexity",
         "Count operands, operations, or structural paths in tracked Python functions.",
-    ),
-    _TypedToolDescriptor(
-        "python.literals",
-        "python_literals",
-        "Find repeated Python literals",
-        "Find repeated literals in tracked Python files.",
-    ),
-    _TypedToolDescriptor(
-        "python.groups",
-        "python_groups",
-        "Find repeated Python groups",
-        "Find repeated code groups in tracked Python files.",
-    ),
-    _TypedToolDescriptor(
-        "python.primitive_density",
-        "python_primitive_density",
-        "Measure Python primitive density",
-        "Measure annotated primitive versus specialized types in tracked Python files.",
-    ),
-    _TypedToolDescriptor(
-        "python.duplicates",
-        "python_duplicates",
-        "Find duplicate Python helpers",
-        "Find duplicate helper implementations in tracked Python files.",
     ),
     _TypedToolDescriptor(
         "git.snapshot",
@@ -1257,15 +1257,9 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("git.cochange.pair")
 
-    @read_only_tool(_typed_tool("python.imports"))
-    def python_imports(repository_root: str) -> dict:
-        """List imported modules and imported names in tracked Python files."""
-        return research(repository_root, _typed_tool("python.imports").operation)
+    register_catalog_tool("python.imports")
 
-    @read_only_tool(_typed_tool("python.graph_topology"))
-    def python_graph_topology(repository_root: str) -> dict:
-        """Build a deterministic Python import graph and report its topology."""
-        return research(repository_root, _typed_tool("python.graph_topology").operation)
+    register_catalog_tool("python.graph_topology")
 
     @read_only_tool(_typed_tool("python.complexity"))
     def python_complexity(repository_root: str) -> dict:
@@ -1391,25 +1385,13 @@ def create_server() -> FastMCP:
             f"Structural complexity measure '{measure}' is not admitted yet.",
         )
 
-    @read_only_tool(_typed_tool("python.literals"))
-    def python_literals(repository_root: str) -> dict:
-        """Find repeated literals in tracked Python files."""
-        return research(repository_root, _typed_tool("python.literals").operation)
+    register_catalog_tool("python.literals")
 
-    @read_only_tool(_typed_tool("python.groups"))
-    def python_groups(repository_root: str) -> dict:
-        """Find repeated code groups in tracked Python files."""
-        return research(repository_root, _typed_tool("python.groups").operation)
+    register_catalog_tool("python.groups")
 
-    @read_only_tool(_typed_tool("python.primitive_density"))
-    def python_primitive_density(repository_root: str) -> dict:
-        """Measure annotated primitive versus specialized types in tracked Python files."""
-        return research(repository_root, _typed_tool("python.primitive_density").operation)
+    register_catalog_tool("python.primitive_density")
 
-    @read_only_tool(_typed_tool("python.duplicates"))
-    def python_duplicates(repository_root: str) -> dict:
-        """Find duplicate helper implementations in tracked Python files."""
-        return research(repository_root, _typed_tool("python.duplicates").operation)
+    register_catalog_tool("python.duplicates")
 
     @read_only_tool(_typed_tool("git.snapshot"))
     def git_snapshot(repository_root: str) -> dict:
