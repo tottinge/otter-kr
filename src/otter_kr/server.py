@@ -25,7 +25,11 @@ from otter_kr.git_pair_cochange import collect_pair_cochange
 from otter_kr.git_scoped_cochange import collect_scoped_cochange
 from otter_kr.git_topic import describe_topic_commit
 from otter_kr.git_topic_walk import walk_topic_history
-from otter_kr.operation_catalog import OperationDefinition, OperationParameter
+from otter_kr.operation_catalog import (
+    OperationDefinition,
+    OperationParameter,
+    validate_operation_catalog,
+)
 from otter_kr.operation_registry import (
     BoundedPairQuery,
     BoundedPathQuery,
@@ -437,46 +441,6 @@ OPERATION_CATALOG = (
         analyzer=inventory_python,
     ),
     OperationDefinition(
-        operation="python.compare_design_snapshots",
-        title="Compare captured design-state reports",
-        description=(
-            "Compare structural counts for a complete, matching scope in captured batch reports."
-        ),
-        parameters=(
-            OperationParameter("before", dict),
-            OperationParameter("after", dict),
-        ),
-        analyzer=compare_design_snapshots,
-        typed_invocation=_compare_supplied_reports,
-        compatibility=False,
-    ),
-    OperationDefinition(
-        operation="python.neighborhood",
-        title="Find a Python neighborhood",
-        description="Find the Python neighborhood around a seed.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("seed", str, compatibility_name="term"),
-        ),
-        analyzer=find_python_neighborhood,
-    ),
-    OperationDefinition(
-        operation="python.duplicates.compact",
-        title="Compact duplicate Python helpers",
-        description="Return a compact duplicate-helper report for a Python repository.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter(
-                "detail",
-                str | None,
-                default=None,
-                validator=validate_compact_detail,
-            ),
-        ),
-        analyzer=compact_duplicate_helpers,
-        compatibility_execution=_run_compact_duplicates,
-    ),
-    OperationDefinition(
         operation="git.history",
         title="Read bounded Git history",
         description="Return bounded Git history after a positive timestamp, capped by limit.",
@@ -489,37 +453,6 @@ OPERATION_CATALOG = (
             repository, history=GitCliHistory(), **bounds
         ),
         compatibility_execution=_run_bounded_catalog,
-    ),
-    OperationDefinition(
-        operation="git.cochange.pair",
-        title="Compare two co-changing files",
-        description=(
-            "Compare co-change evidence for two repository-relative paths within bounded history."
-        ),
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("left_path", str),
-            OperationParameter("right_path", str),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, **query: collect_pair_cochange(
-            repository, changes=GitCliHistory(), **query
-        ),
-        compatibility_execution=_run_pair_catalog,
-    ),
-    OperationDefinition(
-        operation="git.review_packet.files",
-        title="Build a multi-file review packet",
-        description="Build a bounded review packet focused on repository-relative files.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("paths", list[str], validator=validate_review_packet_paths),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=collect_review_packet,
-        compatibility_execution=_run_path_list_catalog,
     ),
     OperationDefinition(
         operation="git.line_origins",
@@ -546,112 +479,296 @@ OPERATION_CATALOG = (
         compatibility_execution=_run_line_origins_catalog,
     ),
     OperationDefinition(
-        operation="python.object_lifecycle",
-        title="Trace a Python object lifecycle",
-        description="Trace a bounded Python object lifecycle for a carrier name.",
+        operation="python.names",
+        title="Find Python names",
+        description="Find definitions and uses of a Python symbol in a repository.",
         parameters=(
             OperationParameter("repository_root", str),
-            OperationParameter("carrier", str, compatibility_name="term"),
-            OperationParameter("since_unix_time", int | None, default=None),
-            OperationParameter("limit", int | None, default=None),
+            OperationParameter("term", str),
         ),
-        analyzer=find_object_lifecycle,
-        compatibility_execution=_run_lifecycle_catalog,
-    ),
-    OperationDefinition(
-        operation="python.carrier_guards",
-        title="Find Python carrier guards",
-        description="Find guards for a Python carrier, optionally scoped to a path.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("carrier", str, compatibility_name="term"),
-            OperationParameter("path", str | None, default=None),
-        ),
-        analyzer=find_carrier_guards,
-        compatibility_execution=_run_carrier_guards_catalog,
-    ),
-    OperationDefinition(
-        operation="python.variable_cluster",
-        title="Find a Python variable cluster",
-        description="Find related Python variables using a term or distinct identifier terms.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("term", str | None, default=None),
-            OperationParameter("terms", list[str] | None, default=None),
-            OperationParameter("since_unix_time", int | None, default=None, typed=False),
-            OperationParameter("limit", int | None, default=None, typed=False),
-        ),
-        analyzer=partial(
-            _collect_variable_evidence,
-            cluster_analyzer=find_variable_cluster,
-            occurrence_analyzer=find_variable_occurrences,
-        ),
-        compatibility_execution=_run_variable_catalog,
-    ),
-    OperationDefinition(
-        operation="git.review_packet.file",
-        title="Build a file review packet",
-        description="Build a bounded review packet focused on one repository-relative file.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("path", str, compatibility_name="term"),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, path, *, since_unix_time, limit: collect_review_packet(
-            repository, path=path, since_unix_time=since_unix_time, limit=limit
-        ),
+        analyzer=find_names,
         compatibility_execution=partial(
-            _run_bounded_path_catalog,
-            term_message="A Python file path is required for git.review_packet.file.",
-            path_message="path must be a repository-relative path without '..'.",
+            _run_term_catalog,
+            term_message="A term is required for python.names.",
         ),
     ),
     OperationDefinition(
-        operation="git.cochange.file",
-        title="Inspect file co-change",
-        description="Find bounded co-change relationships for one repository-relative file.",
+        operation="git.cochange.pair",
+        title="Compare two co-changing files",
+        description=(
+            "Compare co-change evidence for two repository-relative paths within bounded history."
+        ),
         parameters=(
             OperationParameter("repository_root", str),
-            OperationParameter("path", str, compatibility_name="term"),
+            OperationParameter("left_path", str),
+            OperationParameter("right_path", str),
             OperationParameter("since_unix_time", int),
             OperationParameter("limit", int),
         ),
-        analyzer=lambda repository, path, *, since_unix_time, limit: collect_scoped_cochange(
+        analyzer=lambda repository, **query: collect_pair_cochange(
+            repository, changes=GitCliHistory(), **query
+        ),
+        compatibility_execution=_run_pair_catalog,
+    ),
+    OperationDefinition(
+        operation="python.imports",
+        title="Find Python imports",
+        description="List imports, imported modules, and imported names in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=import_python,
+    ),
+    OperationDefinition(
+        operation="python.graph_topology",
+        title="Map Python import topology",
+        description="Build a deterministic Python import graph and report its topology.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=build_python_import_graph,
+    ),
+    OperationDefinition(
+        operation="python.complexity",
+        title="Analyze Python complexity",
+        description="Measure cyclomatic complexity in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=analyze_python_complexity,
+        value_error_policy=propagate_value_error,
+    ),
+    OperationDefinition(
+        operation="python.design_snapshot",
+        title="Request Python design-state evidence",
+        description="Snapshot one Python function from the working tree or a resolved Git commit.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str),
+            OperationParameter("qualified_name", str),
+            OperationParameter("revision", str | None, default=None),
+        ),
+        analyzer=lambda repository, target, *, state: state.snapshot_function(repository, target),
+        typed_invocation=_capture_function_snapshot,
+        compatibility=False,
+        repository_factory=GitRepository,
+    ),
+    OperationDefinition(
+        operation="python.design_snapshots",
+        title="Snapshot selected Python functions",
+        description=(
+            f"Snapshot 1–{MAX_SNAPSHOT_TARGETS} exact functions from working-tree bytes "
+            "or one resolved Git commit."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter(
+                "targets",
+                Annotated[
+                    list[FunctionTarget], Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
+                ],
+            ),
+            OperationParameter("revision", str | None, default=None),
+        ),
+        analyzer=lambda repository, selection, *, state: state.snapshot_functions(
+            repository, selection
+        ),
+        typed_invocation=_capture_function_snapshots,
+        compatibility=False,
+        repository_factory=GitRepository,
+    ),
+    OperationDefinition(
+        operation="python.compare_design_snapshots",
+        title="Compare captured design-state reports",
+        description=(
+            "Compare structural counts for a complete, matching scope in captured batch reports."
+        ),
+        parameters=(
+            OperationParameter("before", dict),
+            OperationParameter("after", dict),
+        ),
+        analyzer=compare_design_snapshots,
+        typed_invocation=_compare_supplied_reports,
+        compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.function_profile",
+        title="Profile an exact Python function",
+        description=(
+            "Combine complexity and primitive density for one tracked Python function or method."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str),
+            OperationParameter("qualified_name", str),
+        ),
+        analyzer=profile_python_function,
+        typed_invocation=_profile_function_target,
+        compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.function_profiles",
+        title="Profile selected Python functions",
+        description="Combine evidence for up to 16 exact tracked Python functions or methods.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter(
+                "targets", Annotated[list[FunctionTarget], Field(min_length=1, max_length=16)]
+            ),
+        ),
+        analyzer=profile_python_functions,
+        typed_invocation=_profile_function_targets,
+        compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.class_profile",
+        title="Profile an exact Python class",
+        description=(
+            "Report declared-field density and bounded direct method profiles "
+            "for one tracked class."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str),
+            OperationParameter("qualified_name", str),
+            OperationParameter("limit", Annotated[int, Field(ge=1, le=16)], default=8),
+        ),
+        analyzer=profile_python_class,
+        typed_invocation=_profile_class_target,
+        compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.structural_complexity",
+        title="Measure Python structural complexity",
+        description="Count operands, operations, or structural paths in tracked Python functions.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("measure", str),
+        ),
+        analyzer=analyze_python_structural_complexity,
+        typed_invocation=_measure_structure,
+        compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.literals",
+        title="Find repeated Python literals",
+        description="Find repeated literals in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=find_repeated_literals,
+    ),
+    OperationDefinition(
+        operation="python.groups",
+        title="Find repeated Python groups",
+        description="Find repeated code groups in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=find_repeated_groups,
+    ),
+    OperationDefinition(
+        operation="python.primitive_density",
+        title="Measure Python primitive density",
+        description="Measure annotated primitive versus specialized types in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=analyze_primitive_density,
+    ),
+    OperationDefinition(
+        operation="python.duplicates",
+        title="Find duplicate Python helpers",
+        description="Find duplicate helper implementations in tracked Python files.",
+        parameters=(OperationParameter("repository_root", str),),
+        analyzer=find_duplicate_helpers,
+    ),
+    OperationDefinition(
+        operation="git.snapshot",
+        title="Inspect Git snapshot",
+        description="Project one bounded Git window into compact per-file evidence.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
             repository,
-            path,
             since_unix_time=since_unix_time,
             limit=limit,
             changes=GitCliHistory(),
         ),
-        compatibility_execution=partial(
-            _run_bounded_path_catalog,
-            term_message="A focus file term is required for git.cochange.file.",
-            path_message="focus_path must be repository-relative.",
-        ),
+        compatibility_execution=_run_bounded_catalog,
     ),
     OperationDefinition(
-        operation="git.branch_additions",
-        title="Inspect branch additions",
-        description="Find bounded branch additions for one repository-relative file.",
+        operation="git.distributions",
+        title="Inspect Git distributions",
+        description="Summarize bounded weekly commit counts and commit-message categories.",
         parameters=(
             OperationParameter("repository_root", str),
-            OperationParameter("path", str, compatibility_name="term"),
             OperationParameter("since_unix_time", int),
             OperationParameter("limit", int),
         ),
-        analyzer=lambda repository, path, *, since_unix_time, limit: collect_branch_additions(
+        analyzer=lambda repository, *, since_unix_time, limit: collect_git_distributions(
             repository,
-            path,
             since_unix_time=since_unix_time,
             limit=limit,
             history=GitCliHistory(),
-            patches=GitCliHistory(),
         ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.hotspots",
+        title="Inspect Git hotspots",
+        description=(
+            "Identify Git hotspots: repository files with concentrated historical change activity."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_git_hotspots(
+            repository,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.cochange",
+        title="Inspect Git co-change",
+        description="Find bounded co-change relationships among repository files.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_global_cochange(
+            repository,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.topic",
+        title="Describe a Git topic",
+        description="Describe a commit topic.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("commit", str, compatibility_name="term"),
+        ),
+        analyzer=describe_topic_commit,
         compatibility_execution=partial(
-            _run_bounded_path_catalog,
-            term_message="A Python file path is required for git.branch_additions.",
-            path_message="path must be a repository-relative path without '..'.",
+            _run_term_catalog,
+            term_message="A commit reference is required for git.topic.",
+            echo_unused_query_fields=False,
+        ),
+    ),
+    OperationDefinition(
+        operation="git.topic_hunks",
+        title="Inspect topic hunks",
+        description="Collect changed hunks for a commit topic.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("commit", str, compatibility_name="term"),
+        ),
+        analyzer=collect_topic_hunks,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A commit reference is required for git.topic_hunks.",
+            echo_unused_query_fields=False,
         ),
     ),
     OperationDefinition(
@@ -703,64 +820,6 @@ OPERATION_CATALOG = (
         ),
     ),
     OperationDefinition(
-        operation="git.review_packet.revision",
-        title="Build a revision review packet",
-        description="Build a bounded review packet for a commit revision.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("revision", str, compatibility_name="term"),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, tip_sha, *, since_unix_time, limit: collect_review_packet(
-            repository,
-            tip_sha=tip_sha,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        ),
-        compatibility_execution=partial(
-            _run_bounded_term_catalog,
-            term_message="A commit reference is required for git.review_packet.revision.",
-        ),
-    ),
-    OperationDefinition(
-        operation="python.external_field_rules.history",
-        title="Find historical external field rules",
-        description="Find bounded historical external field rules for a Python carrier.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("carrier", str, compatibility_name="term"),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, carrier, *, since_unix_time, limit: find_external_field_rules(
-            repository,
-            carrier,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        ),
-        compatibility_execution=partial(
-            _run_bounded_term_catalog,
-            term_message="A carrier name is required for python.external_field_rules.history.",
-        ),
-    ),
-    OperationDefinition(
-        operation="python.neighborhood.historical",
-        title="Find a historical Python neighborhood",
-        description="Find a bounded historical Python neighborhood around a seed.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("seed", str, compatibility_name="term"),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=find_historical_neighborhood,
-        compatibility_execution=partial(
-            _run_bounded_term_catalog,
-            term_message="A seed is required for python.neighborhood.historical.",
-        ),
-    ),
-    OperationDefinition(
         operation="python.representation_inventory",
         title="Inventory Python representations",
         description="Inventory bounded representation evidence in a Python repository.",
@@ -785,54 +844,147 @@ OPERATION_CATALOG = (
         compatibility_execution=_run_bounded_catalog,
     ),
     OperationDefinition(
-        operation="git.hotspots",
-        title="Inspect Git hotspots",
-        description=(
-            "Identify Git hotspots: repository files with concentrated historical change activity."
-        ),
+        operation="git.review_packet.file",
+        title="Build a file review packet",
+        description="Build a bounded review packet focused on one repository-relative file.",
         parameters=(
             OperationParameter("repository_root", str),
+            OperationParameter("path", str, compatibility_name="term"),
             OperationParameter("since_unix_time", int),
             OperationParameter("limit", int),
         ),
-        analyzer=lambda repository, *, since_unix_time, limit: collect_git_hotspots(
-            repository,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            changes=GitCliHistory(),
+        analyzer=lambda repository, path, *, since_unix_time, limit: collect_review_packet(
+            repository, path=path, since_unix_time=since_unix_time, limit=limit
         ),
-        compatibility_execution=_run_bounded_catalog,
-    ),
-    OperationDefinition(
-        operation="git.cochange",
-        title="Inspect Git co-change",
-        description="Find bounded co-change relationships among repository files.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, *, since_unix_time, limit: collect_global_cochange(
-            repository,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            changes=GitCliHistory(),
-        ),
-        compatibility_execution=_run_bounded_catalog,
-    ),
-    OperationDefinition(
-        operation="python.names",
-        title="Find Python names",
-        description="Find definitions and uses of a Python symbol in a repository.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("term", str),
-        ),
-        analyzer=find_names,
         compatibility_execution=partial(
-            _run_term_catalog,
-            term_message="A term is required for python.names.",
+            _run_bounded_path_catalog,
+            term_message="A Python file path is required for git.review_packet.file.",
+            path_message="path must be a repository-relative path without '..'.",
         ),
+    ),
+    OperationDefinition(
+        operation="git.review_packet.files",
+        title="Build a multi-file review packet",
+        description="Build a bounded review packet focused on repository-relative files.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("paths", list[str], validator=validate_review_packet_paths),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=collect_review_packet,
+        compatibility_execution=_run_path_list_catalog,
+    ),
+    OperationDefinition(
+        operation="git.review_packet.revision",
+        title="Build a revision review packet",
+        description="Build a bounded review packet for a commit revision.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("revision", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, tip_sha, *, since_unix_time, limit: collect_review_packet(
+            repository,
+            tip_sha=tip_sha,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        ),
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A commit reference is required for git.review_packet.revision.",
+        ),
+    ),
+    OperationDefinition(
+        operation="git.cochange.file",
+        title="Inspect file co-change",
+        description="Find bounded co-change relationships for one repository-relative file.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, path, *, since_unix_time, limit: collect_scoped_cochange(
+            repository,
+            path,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=partial(
+            _run_bounded_path_catalog,
+            term_message="A focus file term is required for git.cochange.file.",
+            path_message="focus_path must be repository-relative.",
+        ),
+    ),
+    OperationDefinition(
+        operation="git.branch_additions",
+        title="Inspect branch additions",
+        description="Find bounded branch additions for one repository-relative file.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, path, *, since_unix_time, limit: collect_branch_additions(
+            repository,
+            path,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            history=GitCliHistory(),
+            patches=GitCliHistory(),
+        ),
+        compatibility_execution=partial(
+            _run_bounded_path_catalog,
+            term_message="A Python file path is required for git.branch_additions.",
+            path_message="path must be a repository-relative path without '..'.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.variable_cluster",
+        title="Find a Python variable cluster",
+        description="Find related Python variables using a term or distinct identifier terms.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("term", str | None, default=None),
+            OperationParameter("terms", list[str] | None, default=None),
+            OperationParameter("since_unix_time", int | None, default=None, typed=False),
+            OperationParameter("limit", int | None, default=None, typed=False),
+        ),
+        analyzer=partial(
+            _collect_variable_evidence,
+            cluster_analyzer=find_variable_cluster,
+            occurrence_analyzer=find_variable_occurrences,
+        ),
+        compatibility_execution=_run_variable_catalog,
+    ),
+    OperationDefinition(
+        operation="python.object_lifecycle",
+        title="Trace a Python object lifecycle",
+        description="Trace a bounded Python object lifecycle for a carrier name.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int | None, default=None),
+            OperationParameter("limit", int | None, default=None),
+        ),
+        analyzer=find_object_lifecycle,
+        compatibility_execution=_run_lifecycle_catalog,
+    ),
+    OperationDefinition(
+        operation="python.carrier_guards",
+        title="Find Python carrier guards",
+        description="Find guards for a Python carrier, optionally scoped to a path.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+            OperationParameter("path", str | None, default=None),
+        ),
+        analyzer=find_carrier_guards,
+        compatibility_execution=_run_carrier_guards_catalog,
     ),
     OperationDefinition(
         operation="python.external_field_rules",
@@ -849,6 +1001,37 @@ OPERATION_CATALOG = (
         ),
     ),
     OperationDefinition(
+        operation="python.external_field_rules.history",
+        title="Find historical external field rules",
+        description="Find bounded historical external field rules for a Python carrier.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("carrier", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, carrier, *, since_unix_time, limit: find_external_field_rules(
+            repository,
+            carrier,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        ),
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A carrier name is required for python.external_field_rules.history.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.neighborhood",
+        title="Find a Python neighborhood",
+        description="Find the Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+        ),
+        analyzer=find_python_neighborhood,
+    ),
+    OperationDefinition(
         operation="python.neighborhood.structural",
         title="Find a structural Python neighborhood",
         description="Find the structural Python neighborhood around a seed.",
@@ -861,6 +1044,38 @@ OPERATION_CATALOG = (
             _run_term_catalog,
             term_message="A seed is required for python.neighborhood.structural.",
         ),
+    ),
+    OperationDefinition(
+        operation="python.neighborhood.historical",
+        title="Find a historical Python neighborhood",
+        description="Find a bounded historical Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=find_historical_neighborhood,
+        compatibility_execution=partial(
+            _run_bounded_term_catalog,
+            term_message="A seed is required for python.neighborhood.historical.",
+        ),
+    ),
+    OperationDefinition(
+        operation="python.neighborhood.behavioral",
+        title="Find a behavioral Python neighborhood",
+        description="Find the behavioral Python neighborhood around a seed.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("seed", str, compatibility_name="term"),
+        ),
+        analyzer=find_behavioral_neighborhood,
+        compatibility_execution=partial(
+            _run_term_catalog,
+            term_message="A seed is required for python.neighborhood.behavioral.",
+        ),
+        repository_factory=GitRepository,
+        value_error_policy=propagate_value_error,
     ),
     OperationDefinition(
         operation="python.seed_evidence",
@@ -905,233 +1120,24 @@ OPERATION_CATALOG = (
         ),
     ),
     OperationDefinition(
-        operation="python.imports",
-        title="Find Python imports",
-        description="List imports, imported modules, and imported names in tracked Python files.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=import_python,
-    ),
-    OperationDefinition(
-        operation="python.graph_topology",
-        title="Map Python import topology",
-        description="Build a deterministic Python import graph and report its topology.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=build_python_import_graph,
-    ),
-    OperationDefinition(
-        operation="python.literals",
-        title="Find repeated Python literals",
-        description="Find repeated literals in tracked Python files.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=find_repeated_literals,
-    ),
-    OperationDefinition(
-        operation="python.groups",
-        title="Find repeated Python groups",
-        description="Find repeated code groups in tracked Python files.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=find_repeated_groups,
-    ),
-    OperationDefinition(
-        operation="python.primitive_density",
-        title="Measure Python primitive density",
-        description="Measure annotated primitive versus specialized types in tracked Python files.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=analyze_primitive_density,
-    ),
-    OperationDefinition(
-        operation="python.duplicates",
-        title="Find duplicate Python helpers",
-        description="Find duplicate helper implementations in tracked Python files.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=find_duplicate_helpers,
-    ),
-    OperationDefinition(
-        operation="git.topic",
-        title="Describe a Git topic",
-        description="Describe a commit topic.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("commit", str, compatibility_name="term"),
-        ),
-        analyzer=describe_topic_commit,
-        compatibility_execution=partial(
-            _run_term_catalog,
-            term_message="A commit reference is required for git.topic.",
-            echo_unused_query_fields=False,
-        ),
-    ),
-    OperationDefinition(
-        operation="git.topic_hunks",
-        title="Inspect topic hunks",
-        description="Collect changed hunks for a commit topic.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("commit", str, compatibility_name="term"),
-        ),
-        analyzer=collect_topic_hunks,
-        compatibility_execution=partial(
-            _run_term_catalog,
-            term_message="A commit reference is required for git.topic_hunks.",
-            echo_unused_query_fields=False,
-        ),
-    ),
-    OperationDefinition(
-        operation="python.neighborhood.behavioral",
-        title="Find a behavioral Python neighborhood",
-        description="Find the behavioral Python neighborhood around a seed.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("seed", str, compatibility_name="term"),
-        ),
-        analyzer=find_behavioral_neighborhood,
-        compatibility_execution=partial(
-            _run_term_catalog,
-            term_message="A seed is required for python.neighborhood.behavioral.",
-        ),
-        repository_factory=GitRepository,
-        value_error_policy=propagate_value_error,
-    ),
-    OperationDefinition(
-        operation="python.complexity",
-        title="Analyze Python complexity",
-        description="Measure cyclomatic complexity in tracked Python files.",
-        parameters=(OperationParameter("repository_root", str),),
-        analyzer=analyze_python_complexity,
-        value_error_policy=propagate_value_error,
-    ),
-    OperationDefinition(
-        operation="python.structural_complexity",
-        title="Measure Python structural complexity",
-        description="Count operands, operations, or structural paths in tracked Python functions.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("measure", str),
-        ),
-        analyzer=analyze_python_structural_complexity,
-        typed_invocation=_measure_structure,
-        compatibility=False,
-    ),
-    OperationDefinition(
-        operation="python.function_profile",
-        title="Profile an exact Python function",
-        description=(
-            "Combine complexity and primitive density for one tracked Python function or method."
-        ),
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("path", str),
-            OperationParameter("qualified_name", str),
-        ),
-        analyzer=profile_python_function,
-        typed_invocation=_profile_function_target,
-        compatibility=False,
-    ),
-    OperationDefinition(
-        operation="python.function_profiles",
-        title="Profile selected Python functions",
-        description="Combine evidence for up to 16 exact tracked Python functions or methods.",
+        operation="python.duplicates.compact",
+        title="Compact duplicate Python helpers",
+        description="Return a compact duplicate-helper report for a Python repository.",
         parameters=(
             OperationParameter("repository_root", str),
             OperationParameter(
-                "targets", Annotated[list[FunctionTarget], Field(min_length=1, max_length=16)]
+                "detail",
+                str | None,
+                default=None,
+                validator=validate_compact_detail,
             ),
         ),
-        analyzer=profile_python_functions,
-        typed_invocation=_profile_function_targets,
-        compatibility=False,
-    ),
-    OperationDefinition(
-        operation="python.class_profile",
-        title="Profile an exact Python class",
-        description=(
-            "Report declared-field density and bounded direct method profiles "
-            "for one tracked class."
-        ),
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("path", str),
-            OperationParameter("qualified_name", str),
-            OperationParameter("limit", Annotated[int, Field(ge=1, le=16)], default=8),
-        ),
-        analyzer=profile_python_class,
-        typed_invocation=_profile_class_target,
-        compatibility=False,
-    ),
-    OperationDefinition(
-        operation="python.design_snapshot",
-        title="Request Python design-state evidence",
-        description="Snapshot one Python function from the working tree or a resolved Git commit.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("path", str),
-            OperationParameter("qualified_name", str),
-            OperationParameter("revision", str | None, default=None),
-        ),
-        analyzer=lambda repository, target, *, state: state.snapshot_function(repository, target),
-        typed_invocation=_capture_function_snapshot,
-        compatibility=False,
-        repository_factory=GitRepository,
-    ),
-    OperationDefinition(
-        operation="python.design_snapshots",
-        title="Snapshot selected Python functions",
-        description=(
-            f"Snapshot 1–{MAX_SNAPSHOT_TARGETS} exact functions from working-tree bytes "
-            "or one resolved Git commit."
-        ),
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter(
-                "targets",
-                Annotated[
-                    list[FunctionTarget], Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
-                ],
-            ),
-            OperationParameter("revision", str | None, default=None),
-        ),
-        analyzer=lambda repository, selection, *, state: state.snapshot_functions(
-            repository, selection
-        ),
-        typed_invocation=_capture_function_snapshots,
-        compatibility=False,
-        repository_factory=GitRepository,
-    ),
-    OperationDefinition(
-        operation="git.snapshot",
-        title="Inspect Git snapshot",
-        description="Project one bounded Git window into compact per-file evidence.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
-            repository,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            changes=GitCliHistory(),
-        ),
-        compatibility_execution=_run_bounded_catalog,
-    ),
-    OperationDefinition(
-        operation="git.distributions",
-        title="Inspect Git distributions",
-        description="Summarize bounded weekly commit counts and commit-message categories.",
-        parameters=(
-            OperationParameter("repository_root", str),
-            OperationParameter("since_unix_time", int),
-            OperationParameter("limit", int),
-        ),
-        analyzer=lambda repository, *, since_unix_time, limit: collect_git_distributions(
-            repository,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            history=GitCliHistory(),
-        ),
-        compatibility_execution=_run_bounded_catalog,
+        analyzer=compact_duplicate_helpers,
+        compatibility_execution=_run_compact_duplicates,
     ),
 )
+
+validate_operation_catalog(OPERATION_CATALOG)
 
 OPERATION_REGISTRY = OperationRegistry(
     {
@@ -1364,105 +1370,8 @@ def create_server() -> FastMCP:
         )
         return dispatch_research(request, OPERATION_REGISTRY, context)
 
-    def register_catalog_tool(operation: str) -> None:
-        definition = next(item for item in OPERATION_CATALOG if item.operation == operation)
+    for definition in OPERATION_CATALOG:
         definition.register(server, research)
-
-    register_catalog_tool("python.inventory")
-
-    register_catalog_tool("git.history")
-
-    register_catalog_tool("git.line_origins")
-
-    register_catalog_tool("python.names")
-
-    register_catalog_tool("git.cochange.pair")
-
-    register_catalog_tool("python.imports")
-
-    register_catalog_tool("python.graph_topology")
-
-    register_catalog_tool("python.complexity")
-
-    register_catalog_tool("python.design_snapshot")
-
-    register_catalog_tool("python.design_snapshots")
-
-    register_catalog_tool("python.compare_design_snapshots")
-
-    register_catalog_tool("python.function_profile")
-
-    register_catalog_tool("python.function_profiles")
-
-    register_catalog_tool("python.class_profile")
-
-    register_catalog_tool("python.structural_complexity")
-
-    register_catalog_tool("python.literals")
-
-    register_catalog_tool("python.groups")
-
-    register_catalog_tool("python.primitive_density")
-
-    register_catalog_tool("python.duplicates")
-
-    register_catalog_tool("git.snapshot")
-
-    register_catalog_tool("git.distributions")
-
-    register_catalog_tool("git.hotspots")
-
-    register_catalog_tool("git.cochange")
-
-    register_catalog_tool("git.topic")
-
-    register_catalog_tool("git.topic_hunks")
-
-    register_catalog_tool("git.topic_walk")
-
-    register_catalog_tool("git.topic_family")
-
-    register_catalog_tool("python.term_change_evidence")
-
-    register_catalog_tool("python.representation_inventory")
-
-    register_catalog_tool("git.review_packet")
-
-    register_catalog_tool("git.review_packet.file")
-
-    register_catalog_tool("git.review_packet.files")
-
-    register_catalog_tool("git.review_packet.revision")
-
-    register_catalog_tool("git.cochange.file")
-
-    register_catalog_tool("git.branch_additions")
-
-    register_catalog_tool("python.variable_cluster")
-
-    register_catalog_tool("python.object_lifecycle")
-
-    register_catalog_tool("python.carrier_guards")
-
-    register_catalog_tool("python.external_field_rules")
-
-    register_catalog_tool("python.external_field_rules.history")
-
-    register_catalog_tool("python.neighborhood")
-
-    register_catalog_tool("python.neighborhood.structural")
-
-    register_catalog_tool("python.neighborhood.historical")
-
-    register_catalog_tool("python.neighborhood.behavioral")
-
-    register_catalog_tool("python.seed_evidence")
-
-    register_catalog_tool("python.discriminations")
-
-    register_catalog_tool("python.tests")
-
-    register_catalog_tool("python.duplicates.compact")
 
     return server
 

@@ -1,4 +1,4 @@
-"""Authoritative definitions for operations migrated to the shared catalog."""
+"""Authoritative operation definitions and catalog admission."""
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -150,3 +150,16 @@ class OperationDefinition:
             self.prepare_command(request.repository_root, **arguments),
             **query,
         )
+
+
+def validate_operation_catalog(definitions: tuple[OperationDefinition, ...]) -> None:
+    """Reject ambiguous identities before building either transport's lookup."""
+    operations = set()
+    tool_names = {"research"}
+    for definition in definitions:
+        if definition.operation in operations:
+            raise ValueError(f"Duplicate operation: {definition.operation}")
+        if definition.name in tool_names:
+            raise ValueError(f"Duplicate tool name: {definition.name}")
+        operations.add(definition.operation)
+        tool_names.add(definition.name)
