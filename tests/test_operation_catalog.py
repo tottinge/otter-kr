@@ -119,3 +119,60 @@ def test_router_help_keeps_special_usage_rules_in_the_operation_descriptions():
     assert "detail='compact' when supplied" in description
     assert "since_unix_time is a positive Unix timestamp" in description
     assert "limit is a positive result cap" in description
+
+
+def test_a_record_parameter_reaches_both_transports_without_transport_field_edits(
+    monkeypatch, inventory_definition
+):
+    definition = replace(
+        inventory_definition,
+        parameters=(
+            operation_catalog.OperationParameter("repository_root", str),
+            operation_catalog.OperationParameter("selector", str, compatibility_name="focus"),
+            operation_catalog.OperationParameter("depth", int | None, default=None),
+        ),
+        analyzer=lambda repository, selector, depth: {"selector": selector, "depth": depth},
+    )
+    definitions = tuple(
+        definition if item.operation == definition.operation else item
+        for item in server.OPERATION_CATALOG
+    )
+    monkeypatch.setattr(server, "OPERATION_CATALOG", definitions)
+    monkeypatch.setattr(
+        server,
+        "OPERATION_REGISTRY",
+        server.OperationRegistry(
+            {item.operation: item for item in definitions if item.compatibility}
+        ),
+    )
+
+    async def discover_and_call():
+        async with Client(server.create_server()) as client:
+            tools = await client.list_tools()
+            typed = await client.call_tool(
+                "python_inventory",
+                {"repository_root": "/repo", "selector": "count", "depth": "2"},
+            )
+            routed = await client.call_tool(
+                "research",
+                {
+                    "repository_root": "/repo",
+                    "operation": "python.inventory",
+                    "focus": "count",
+                    "depth": "2",
+                },
+            )
+        return tools[0], typed.data, routed.data
+
+    router, typed, routed = asyncio.run(discover_and_call())
+
+    assert router.inputSchema["required"] == ["repository_root", "operation"]
+    assert router.inputSchema["properties"]["focus"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}],
+        "default": None,
+    }
+    assert "selector" not in router.inputSchema["properties"]
+    assert "measure" not in router.inputSchema["properties"]
+    assert typed == routed
+    assert routed["data"] == {"selector": "count", "depth": 2}
+    assert routed["query"] == {"repository_root": "/repo", "focus": "count", "depth": 2}

@@ -16,29 +16,17 @@ class ResponseContext:
         cls,
         operation: str,
         repository_root: str,
-        *,
-        term: str | None = None,
-        terms: list[str] | tuple[str, ...] | None = None,
-        since_unix_time: int | None = None,
-        limit: int | None = None,
-        left_path: str | None = None,
-        right_path: str | None = None,
-        detail: str | None = None,
+        **fields: object,
     ) -> "ResponseContext":
-        fields = (
-            ("term", term),
-            ("terms", list(terms) if terms is not None else None),
-            ("since_unix_time", since_unix_time),
-            ("limit", limit),
-            ("left_path", left_path),
-            ("right_path", right_path),
-            ("detail", detail),
-        )
         return cls(
             operation,
             {
                 "repository_root": repository_root,
-                **{name: value for name, value in fields if value is not None},
+                **{
+                    name: list(value) if isinstance(value, list | tuple) else value
+                    for name, value in fields.items()
+                    if value is not None
+                },
             },
         )
 

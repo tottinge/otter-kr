@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Annotated
 
 from fastmcp import FastMCP
-from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from otter_kr.change_evidence import collect_term_change_evidence
@@ -28,7 +27,7 @@ from otter_kr.git_topic_walk import walk_topic_history
 from otter_kr.operation_catalog import (
     OperationDefinition,
     OperationParameter,
-    compatibility_help,
+    register_compatibility_tool,
     validate_operation_catalog,
 )
 from otter_kr.operation_registry import (
@@ -204,7 +203,7 @@ def _run_compact_duplicates(
         _, query = definition.bind(request)
     except InvalidOperationQuery as error:
         return context.reject(
-            request.operation, request.repository_root, str(error), detail=request.detail
+            request.operation, request.repository_root, str(error), detail=request.value("detail")
         )
     return context.run(
         request.operation,
@@ -344,7 +343,7 @@ def _run_line_origins_catalog(
         )
     except ValueError as error:
         return context.reject(
-            request.operation, request.repository_root, str(error), term=request.term
+            request.operation, request.repository_root, str(error), term=request.value("term")
         )
     return context.run(
         request.operation,
@@ -362,7 +361,7 @@ def _run_lifecycle_catalog(
         )
     except ValueError as error:
         return context.reject(
-            request.operation, request.repository_root, str(error), term=request.term
+            request.operation, request.repository_root, str(error), term=request.value("term")
         )
     history = query.history_arguments()
     command = definition.prepare_command(request.repository_root, query.carrier, **history)
@@ -380,7 +379,7 @@ def _run_carrier_guards_catalog(
         )
     except ValueError as error:
         return context.reject(
-            request.operation, request.repository_root, str(error), term=request.term
+            request.operation, request.repository_root, str(error), term=request.value("term")
         )
     return context.run(
         request.operation,
@@ -1194,25 +1193,12 @@ def _run_operation(
     operation: str,
     command: RepositoryCommand,
     *,
-    term: str | None = None,
-    terms: tuple[str, ...] | None = None,
-    since_unix_time: int | None = None,
-    limit: int | None = None,
-    left_path: str | None = None,
-    right_path: str | None = None,
     validation_query: dict[str, object] | None = None,
     query_detail: str | None = None,
+    **query: object,
 ) -> dict:
     response = ResponseContext.for_repository(
-        operation,
-        command.repository_root,
-        term=term,
-        terms=terms,
-        since_unix_time=since_unix_time,
-        limit=limit,
-        left_path=left_path,
-        right_path=right_path,
-        detail=query_detail,
+        operation, command.repository_root, **(query | {"detail": query_detail})
     )
     return _execute_operation(command, response, validation_query=validation_query)
 
@@ -1281,54 +1267,7 @@ def create_server() -> FastMCP:
         ),
     )
 
-    @server.tool(
-        name="research",
-        title="Research a repository",
-        description=compatibility_help(OPERATION_CATALOG),
-        annotations=ToolAnnotations(
-            readOnlyHint=True,
-            idempotentHint=True,
-            openWorldHint=False,
-        ),
-    )
-    def research(
-        repository_root: str,
-        operation: Annotated[
-            str,
-            Field(
-                description=(
-                    "Compatibility router: prefer the matching operation-specific typed tool. "
-                    "If no typed tool matches, choose one admitted operation from the enum and "
-                    "provide only its operation-specific fields."
-                ),
-                json_schema_extra={"enum": list(OPERATION_REGISTRY.names())},
-            ),
-        ],
-        term: str | None = None,
-        terms: list[str] | None = None,
-        since_unix_time: int | None = None,
-        limit: int | None = None,
-        left_path: str | None = None,
-        right_path: str | None = None,
-        path: str | None = None,
-        lines: list[int] | None = None,
-        paths: list[str] | None = None,
-        detail: str | None = None,
-    ) -> dict:
-        request = ResearchRequest.create(
-            repository_root,
-            operation,
-            term=term,
-            terms=terms,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            left_path=left_path,
-            right_path=right_path,
-            path=path,
-            lines=lines,
-            paths=paths,
-            detail=detail,
-        )
+    def execute_research(request: ResearchRequest) -> dict:
         validation_query = request.validation_query()
 
         def run(command, **kwargs):
@@ -1336,7 +1275,7 @@ def create_server() -> FastMCP:
                 request.operation,
                 command,
                 validation_query=validation_query,
-                query_detail=request.detail,
+                query_detail=request.value("detail"),
                 **kwargs,
             )
 
@@ -1349,6 +1288,7 @@ def create_server() -> FastMCP:
         )
         return dispatch_research(request, OPERATION_REGISTRY, context)
 
+    research = register_compatibility_tool(server, OPERATION_CATALOG, execute_research)
     for definition in OPERATION_CATALOG:
         definition.register(server, research)
 

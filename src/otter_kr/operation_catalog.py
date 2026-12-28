@@ -4,9 +4,11 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from inspect import Parameter, Signature
 from pathlib import Path
+from typing import Annotated
 
 from fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from otter_kr.operation_registry import InvalidOperationQuery, OperationContext, ResearchRequest
 from otter_kr.repository_command import RepositoryCommand, reject_repository_error
@@ -80,23 +82,13 @@ class OperationDefinition:
         def invoke(**arguments) -> dict:
             return self.typed_invocation(self, research, **arguments)
 
-        invoke.__name__ = self.name
-        invoke.__signature__ = Signature(
-            [parameter.signature() for parameter in self.typed_parameters], return_annotation=dict
-        )
-        invoke.__annotations__ = {
-            parameter.name: parameter.annotation for parameter in self.typed_parameters
-        } | {"return": dict}
-        server.tool(
+        _register_tool(
+            server,
             invoke,
             name=self.name,
             title=self.title,
             description=self.description,
-            annotations=ToolAnnotations(
-                readOnlyHint=True,
-                idempotentHint=True,
-                openWorldHint=False,
-            ),
+            parameters=[parameter.signature() for parameter in self.typed_parameters],
         )
 
     def request_values(
@@ -105,7 +97,7 @@ class OperationDefinition:
         """Project raw inputs for either parameter or grouped-query admission."""
         for parameter in self.parameters:
             if parameter.name != "repository_root":
-                yield parameter, getattr(request, parameter.compatibility_key)
+                yield parameter, request.value(parameter.compatibility_key)
 
     def request_arguments(self, request: ResearchRequest) -> dict[str, object]:
         return {parameter.name: value for parameter, value in self.request_values(request)}
@@ -192,3 +184,79 @@ def compatibility_help(definitions: tuple[OperationDefinition, ...]) -> str:
         + "\n\nIf a request is rejected, use the structured error message and correction "
         "information to repair the request and retry."
     )
+
+
+def _register_tool(
+    server: FastMCP,
+    invoke: Callable[..., dict],
+    *,
+    name: str,
+    title: str,
+    description: str,
+    parameters: list[Parameter],
+) -> None:
+    invoke.__name__ = name
+    invoke.__signature__ = Signature(parameters, return_annotation=dict)
+    invoke.__annotations__ = {parameter.name: parameter.annotation for parameter in parameters} | {
+        "return": dict
+    }
+    server.tool(
+        invoke,
+        name=name,
+        title=title,
+        description=description,
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            idempotentHint=True,
+            openWorldHint=False,
+        ),
+    )
+
+
+def register_compatibility_tool(
+    server: FastMCP,
+    definitions: tuple[OperationDefinition, ...],
+    execute: Callable[[ResearchRequest], dict],
+) -> Callable[..., dict]:
+    """Derive the router's nullable union while retaining per-operation admission."""
+    annotations = {}
+    for definition in definitions:
+        if definition.compatibility:
+            for parameter in definition.parameters:
+                name = parameter.compatibility_key
+                if name != "repository_root":
+                    annotations[name] = annotations.get(name, type(None)) | parameter.annotation
+    operation_annotation = Annotated[
+        str,
+        Field(
+            description=(
+                "Compatibility router: prefer the matching operation-specific typed tool. "
+                "If no typed tool matches, choose one admitted operation from the enum and "
+                "provide only its operation-specific fields."
+            ),
+            json_schema_extra={
+                "enum": sorted(item.operation for item in definitions if item.compatibility)
+            },
+        ),
+    ]
+    parameters = [
+        Parameter("repository_root", Parameter.POSITIONAL_OR_KEYWORD, annotation=str),
+        Parameter("operation", Parameter.POSITIONAL_OR_KEYWORD, annotation=operation_annotation),
+        *[
+            Parameter(name, Parameter.POSITIONAL_OR_KEYWORD, annotation=annotation, default=None)
+            for name, annotation in annotations.items()
+        ],
+    ]
+
+    def research(repository_root: str, operation: str, **arguments) -> dict:
+        return execute(ResearchRequest.create(repository_root, operation, **arguments))
+
+    _register_tool(
+        server,
+        research,
+        name="research",
+        title="Research a repository",
+        description=compatibility_help(definitions),
+        parameters=parameters,
+    )
+    return research

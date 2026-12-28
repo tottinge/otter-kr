@@ -80,18 +80,19 @@ def test_research_request_develops_the_transport_argument_boundary() -> None:
         lines=[3, 5],
     )
 
-    assert request == ResearchRequest(
-        "/repo",
-        "python.variable_cluster",
-        "count",
-        ("count", "limit"),
-        1,
-        2,
-        "src/a.py",
-        "src/b.py",
-        "src/a.py",
-        (3, 5),
-    )
+    assert request.repository_root == "/repo"
+    assert request.operation == "python.variable_cluster"
+    assert request.value("term") == "count"
+    assert request.value("terms") == ("count", "limit")
+    assert request.value("path") == "src/a.py"
+    assert request.value("lines") == (3, 5)
+    assert request.validation_query() == {
+        "term": "count",
+        "since_unix_time": 1,
+        "limit": 2,
+        "left_path": "src/a.py",
+        "right_path": "src/b.py",
+    }
 
 
 def test_bounded_pair_query_develops_its_validation_boundary() -> None:
@@ -512,3 +513,26 @@ def test_file_path_admission_preserves_lexical_policy_and_original_spelling(
     else:
         with pytest.raises(InvalidOperationQuery):
             admit_file_path(path)
+
+
+def test_research_request_captures_new_fields_without_a_second_field_declaration():
+    request = ResearchRequest.create("/repo", "python.example", focus="count", depth=2)
+
+    assert request.value("focus") == "count"
+    assert request.value("depth") == 2
+    assert request.value("missing") is None
+
+
+def test_research_request_captures_lists_and_owns_its_argument_mapping():
+    terms = ["count", "limit"]
+    arguments = {"terms": terms, "lines": [3, 5], "paths": ["src/a.py"]}
+    request = ResearchRequest.create("/repo", "python.example", **arguments)
+    terms.append("other")
+    arguments["extra"] = "late"
+
+    assert request.value("terms") == ("count", "limit")
+    assert request.value("lines") == (3, 5)
+    assert request.value("paths") == ("src/a.py",)
+    assert request.value("extra") is None
+    with pytest.raises(TypeError):
+        request.arguments["extra"] = "late"

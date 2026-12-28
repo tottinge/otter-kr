@@ -44,63 +44,34 @@ class ResearchRequest:
 
     repository_root: str
     operation: str
-    term: str | None = None
-    terms: tuple[str, ...] | None = None
-    since_unix_time: int | None = None
-    limit: int | None = None
-    left_path: str | None = None
-    right_path: str | None = None
-    path: str | None = None
-    lines: tuple[int, ...] | None = None
-    paths: tuple[str, ...] | None = None
-    detail: str | None = None
+    arguments: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "arguments",
+            MappingProxyType(
+                {
+                    name: tuple(value) if isinstance(value, list) else value
+                    for name, value in self.arguments.items()
+                }
+            ),
+        )
 
     @classmethod
-    def create(
-        cls,
-        repository_root: str,
-        operation: str,
-        *,
-        term: str | None = None,
-        terms: list[str] | tuple[str, ...] | None = None,
-        since_unix_time: int | None = None,
-        limit: int | None = None,
-        left_path: str | None = None,
-        right_path: str | None = None,
-        path: str | None = None,
-        lines: list[int] | tuple[int, ...] | None = None,
-        paths: list[str] | tuple[str, ...] | None = None,
-        detail: str | None = None,
-    ) -> ResearchRequest:
-        """Normalize MCP tool arguments before operation-specific admission."""
-        return cls(
-            repository_root=repository_root,
-            operation=operation,
-            term=term,
-            terms=tuple(terms) if terms is not None else None,
-            since_unix_time=since_unix_time,
-            limit=limit,
-            left_path=left_path,
-            right_path=right_path,
-            path=path,
-            lines=tuple(lines) if lines is not None else None,
-            paths=tuple(paths) if paths is not None else None,
-            detail=detail,
-        )
+    def create(cls, repository_root: str, operation: str, **arguments: object) -> ResearchRequest:
+        """Capture transport arguments before operation-specific admission."""
+        return cls(repository_root, operation, arguments)
+
+    def value(self, name: str) -> object:
+        return self.arguments.get(name)
 
     def validation_query(self) -> dict[str, object]:
         """Project compatibility fields retained on admission and validation failures."""
         return {
-            name: value
-            for name, value in (
-                ("term", self.term),
-                ("since_unix_time", self.since_unix_time),
-                ("limit", self.limit),
-                ("left_path", self.left_path),
-                ("right_path", self.right_path),
-                ("detail", self.detail),
-            )
-            if value is not None
+            name: self.value(name)
+            for name in ("term", "since_unix_time", "limit", "left_path", "right_path", "detail")
+            if self.value(name) is not None
         }
 
 
