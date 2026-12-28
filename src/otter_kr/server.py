@@ -1,5 +1,6 @@
 """FastMCP transport for repository evidence tools."""
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -150,19 +151,46 @@ def _profile_class_target(definition: OperationDefinition, _research, **argument
     )
 
 
-def _capture_function_snapshot(definition: OperationDefinition, _research, **arguments) -> dict:
-    query = {name: value for name, value in arguments.items() if value is not None}
+def _capture_snapshot(
+    definition: OperationDefinition,
+    query: dict,
+    revision: str | None,
+    select: Callable[[], object],
+) -> dict:
+    """Admit root, selection, and state before constructing the repository."""
     response = ResponseContext(definition.operation, query)
     try:
         if not Path(query["repository_root"]).is_absolute():
             raise ValueError("repository_root must be an absolute path.")
-        target = FunctionTarget(query["path"], query["qualified_name"])
-        state = SnapshotState(arguments["revision"])
+        selection = select()
+        state = SnapshotState(revision)
     except ValueError as error:
         return response.reject("invalid_query", str(error))
     return _run_snapshot(
-        definition.prepare_command(query["repository_root"], target, state=state), response
+        definition.prepare_command(query["repository_root"], selection, state=state), response
     )
+
+
+def _capture_function_snapshot(definition: OperationDefinition, _research, **arguments) -> dict:
+    query = {name: value for name, value in arguments.items() if value is not None}
+    return _capture_snapshot(
+        definition,
+        query,
+        arguments["revision"],
+        lambda: FunctionTarget(query["path"], query["qualified_name"]),
+    )
+
+
+def _capture_function_snapshots(definition: OperationDefinition, _research, **arguments) -> dict:
+    targets = arguments["targets"]
+    revision = arguments["revision"]
+    query = {
+        "repository_root": arguments["repository_root"],
+        "targets": [asdict(target) for target in targets],
+    }
+    if revision is not None:
+        query["revision"] = revision
+    return _capture_snapshot(definition, query, revision, lambda: SnapshotSelection(tuple(targets)))
 
 
 def _run_compact_duplicates(
@@ -1046,6 +1074,30 @@ OPERATION_CATALOG = (
         compatibility=False,
         repository_factory=GitRepository,
     ),
+    OperationDefinition(
+        operation="python.design_snapshots",
+        title="Snapshot selected Python functions",
+        description=(
+            f"Snapshot 1–{MAX_SNAPSHOT_TARGETS} exact functions from working-tree bytes "
+            "or one resolved Git commit."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter(
+                "targets",
+                Annotated[
+                    list[FunctionTarget], Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
+                ],
+            ),
+            OperationParameter("revision", str | None, default=None),
+        ),
+        analyzer=lambda repository, selection, *, state: state.snapshot_functions(
+            repository, selection
+        ),
+        typed_invocation=_capture_function_snapshots,
+        compatibility=False,
+        repository_factory=GitRepository,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -1084,12 +1136,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "python.design_snapshots",
-        "python_design_snapshots",
-        "Snapshot selected Python functions",
-        "Snapshot 1–16 exact functions from working-tree bytes or one resolved Git commit.",
-    ),
     _TypedToolDescriptor(
         "git.snapshot",
         "git_snapshot",
@@ -1371,35 +1417,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.design_snapshot")
 
-    @read_only_tool(_typed_tool("python.design_snapshots"))
-    def python_design_snapshots(
-        repository_root: str,
-        targets: Annotated[
-            list[FunctionTarget], Field(min_length=1, max_length=MAX_SNAPSHOT_TARGETS)
-        ],
-        revision: str | None = None,
-    ) -> dict:
-        """Snapshot an explicit scope from the working tree or one resolved commit."""
-        operation = _typed_tool("python.design_snapshots").operation
-        query = {"repository_root": repository_root, "targets": [asdict(t) for t in targets]}
-        if revision is not None:
-            query["revision"] = revision
-        try:
-            if not Path(repository_root).is_absolute():
-                raise ValueError("repository_root must be an absolute path.")
-            selection = SnapshotSelection(tuple(targets))
-            state = SnapshotState(revision)
-        except ValueError as error:
-            return ResponseContext(operation, query).reject("invalid_query", str(error))
-        return _run_snapshot(
-            RepositoryCommand.prepare(
-                repository_root,
-                state.snapshot_functions,
-                selection,
-                repository_factory=GitRepository,
-            ),
-            ResponseContext(operation, query),
-        )
+    register_catalog_tool("python.design_snapshots")
 
     register_catalog_tool("python.compare_design_snapshots")
 
