@@ -8,8 +8,6 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Protocol
 
-from otter_kr.repository_command import RepositoryCommand
-
 
 class InvalidOperationQuery(ValueError):
     """A query failed the admitted operation's shape or bounds contract."""
@@ -280,25 +278,6 @@ def validate_compact_detail(value: object, parameter: str, operation: str) -> ob
     if value not in (None, expected):
         raise InvalidOperationQuery(f"{parameter} must be {expected!r} for {operation}.")
     return value
-
-
-@dataclass(frozen=True, slots=True)
-class BoundedOperationSpec:
-    analyzer: object
-
-    def execute(self, request: ResearchRequest, context: OperationContext) -> object:
-        """Run this bounded operation through the shared envelope boundary."""
-        return context.bounded(
-            request.operation,
-            RepositoryCommand.prepare(
-                request.repository_root,
-                self.analyzer,
-                since_unix_time=request.since_unix_time,
-                limit=request.limit,
-            ),
-            since_unix_time=request.since_unix_time,
-            limit=request.limit,
-        )
 
 
 def validate_review_packet_paths(value: object, parameter: str, _operation: str) -> object:

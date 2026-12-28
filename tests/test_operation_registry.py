@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from otter_kr.operation_registry import (
-    BoundedOperationSpec,
     BoundedPairQuery,
     BoundedPathQuery,
     CarrierGuardsQuery,
@@ -116,7 +115,8 @@ def test_bounded_path_query_develops_its_validation_boundary() -> None:
     assert query.bounds.arguments() == {"since_unix_time": 1, "limit": 2}
 
 
-def test_bounded_operation_spec_owns_its_execution_shape() -> None:
+@pytest.mark.parametrize("operation", ["git.history", "git.snapshot", "git.distributions"])
+def test_registered_bounded_operation_owns_its_execution_shape(operation) -> None:
     calls = []
 
     def analyzer(repository, *, since_unix_time, limit):
@@ -126,11 +126,12 @@ def test_bounded_operation_spec_owns_its_execution_shape() -> None:
         calls.append((operation, command.execute(), metadata))
         return "ran"
 
-    request = ResearchRequest.create("/repo", "git.history", since_unix_time=1, limit=2)
-    result = BoundedOperationSpec(analyzer).execute(request, execution_context(runner))
+    request = ResearchRequest.create("/repo", operation, since_unix_time=1, limit=2)
+    definition = replace(OPERATION_REGISTRY.find(operation), analyzer=analyzer)
+    result = definition.execute(request, execution_context(runner))
 
     assert result == "ran"
-    assert calls == [("git.history", (Path("/repo"), 1, 2), {"since_unix_time": 1, "limit": 2})]
+    assert calls == [(operation, (Path("/repo"), 1, 2), {"since_unix_time": 1, "limit": 2})]
 
 
 def test_registered_bounded_term_binds_term_after_admission() -> None:
@@ -403,11 +404,9 @@ def test_carrier_guards_query_develops_its_path_boundary() -> None:
     assert query == CarrierGuardsQuery("state", ("pkg/service.py",))
 
 
-def test_registry_admits_bounded_topic_operations() -> None:
+def test_registry_admits_topic_operations() -> None:
     assert OPERATION_REGISTRY.find("git.topic") is not None
     assert OPERATION_REGISTRY.find("git.topic_hunks") is not None
-    assert isinstance(OPERATION_REGISTRY.find("git.snapshot"), BoundedOperationSpec)
-    assert isinstance(OPERATION_REGISTRY.find("git.distributions"), BoundedOperationSpec)
 
 
 @pytest.mark.parametrize(

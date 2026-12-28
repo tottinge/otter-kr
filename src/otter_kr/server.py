@@ -1,7 +1,7 @@
 """FastMCP transport for repository evidence tools."""
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 from typing import Annotated
@@ -27,7 +27,6 @@ from otter_kr.git_topic import describe_topic_commit
 from otter_kr.git_topic_walk import walk_topic_history
 from otter_kr.operation_catalog import OperationDefinition, OperationParameter
 from otter_kr.operation_registry import (
-    BoundedOperationSpec,
     BoundedPairQuery,
     BoundedPathQuery,
     CarrierGuardsQuery,
@@ -1098,66 +1097,49 @@ OPERATION_CATALOG = (
         compatibility=False,
         repository_factory=GitRepository,
     ),
+    OperationDefinition(
+        operation="git.snapshot",
+        title="Inspect Git snapshot",
+        description="Project one bounded Git window into compact per-file evidence.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
+            repository,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            changes=GitCliHistory(),
+        ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
+    OperationDefinition(
+        operation="git.distributions",
+        title="Inspect Git distributions",
+        description="Summarize bounded weekly commit counts and commit-message categories.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("since_unix_time", int),
+            OperationParameter("limit", int),
+        ),
+        analyzer=lambda repository, *, since_unix_time, limit: collect_git_distributions(
+            repository,
+            since_unix_time=since_unix_time,
+            limit=limit,
+            history=GitCliHistory(),
+        ),
+        compatibility_execution=_run_bounded_catalog,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
     {
-        "git.snapshot": BoundedOperationSpec(
-            lambda repository, *, since_unix_time, limit: collect_git_history_snapshot(
-                repository,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                changes=GitCliHistory(),
-            )
-        ),
-        "git.distributions": BoundedOperationSpec(
-            lambda repository, *, since_unix_time, limit: collect_git_distributions(
-                repository,
-                since_unix_time=since_unix_time,
-                limit=limit,
-                history=GitCliHistory(),
-            )
-        ),
-    },
-    {
         definition.operation: definition
         for definition in OPERATION_CATALOG
         if definition.compatibility
-    },
+    }
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _TypedToolDescriptor:
-    operation: str
-    name: str
-    title: str
-    description: str
-
-
-_TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "git.snapshot",
-        "git_snapshot",
-        "Inspect Git snapshot",
-        "Project one bounded Git window into compact per-file evidence.",
-    ),
-    _TypedToolDescriptor(
-        "git.distributions",
-        "git_distributions",
-        "Inspect Git distributions",
-        "Summarize bounded weekly commit counts and commit-message categories.",
-    ),
-)
-
-
-_TYPED_TOOL_BY_OPERATION = {
-    descriptor.operation: descriptor for descriptor in _TYPED_TOOL_DESCRIPTORS
-}
-
-
-def _typed_tool(operation: str) -> _TypedToolDescriptor:
-    return _TYPED_TOOL_BY_OPERATION[operation]
 
 
 def _invalid_query(operation: str, repository_root: str, message: str, **query: object) -> dict:
@@ -1382,20 +1364,7 @@ def create_server() -> FastMCP:
         )
         return dispatch_research(request, OPERATION_REGISTRY, context)
 
-    def read_only_tool(descriptor: _TypedToolDescriptor):
-        return server.tool(
-            name=descriptor.name,
-            title=descriptor.title,
-            description=descriptor.description,
-            annotations=ToolAnnotations(
-                readOnlyHint=True,
-                idempotentHint=True,
-                openWorldHint=False,
-            ),
-        )
-
     def register_catalog_tool(operation: str) -> None:
-        # Keep discovery order stable while catalog and handwritten tools coexist.
         definition = next(item for item in OPERATION_CATALOG if item.operation == operation)
         definition.register(server, research)
 
@@ -1437,25 +1406,9 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.duplicates")
 
-    @read_only_tool(_typed_tool("git.snapshot"))
-    def git_snapshot(repository_root: str, since_unix_time: int, limit: int) -> dict:
-        """Project one bounded Git window into compact per-file evidence."""
-        return research(
-            repository_root,
-            _typed_tool("git.snapshot").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.snapshot")
 
-    @read_only_tool(_typed_tool("git.distributions"))
-    def git_distributions(repository_root: str, since_unix_time: int, limit: int) -> dict:
-        """Summarize bounded weekly commit counts and commit-message categories."""
-        return research(
-            repository_root,
-            _typed_tool("git.distributions").operation,
-            since_unix_time=since_unix_time,
-            limit=limit,
-        )
+    register_catalog_tool("git.distributions")
 
     register_catalog_tool("git.hotspots")
 
