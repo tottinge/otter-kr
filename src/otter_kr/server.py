@@ -1140,13 +1140,13 @@ _TYPED_TOOL_DESCRIPTORS = (
         "git.snapshot",
         "git_snapshot",
         "Inspect Git snapshot",
-        "Describe the current tracked Git snapshot and working tree state.",
+        "Project one bounded Git window into compact per-file evidence.",
     ),
     _TypedToolDescriptor(
         "git.distributions",
         "git_distributions",
         "Inspect Git distributions",
-        "Summarize the distribution of commits and changes in repository history.",
+        "Summarize bounded weekly commit counts and commit-message categories.",
     ),
 )
 
@@ -1438,14 +1438,24 @@ def create_server() -> FastMCP:
     register_catalog_tool("python.duplicates")
 
     @read_only_tool(_typed_tool("git.snapshot"))
-    def git_snapshot(repository_root: str) -> dict:
-        """Describe the current tracked Git snapshot and working tree state."""
-        return research(repository_root, _typed_tool("git.snapshot").operation)
+    def git_snapshot(repository_root: str, since_unix_time: int, limit: int) -> dict:
+        """Project one bounded Git window into compact per-file evidence."""
+        return research(
+            repository_root,
+            _typed_tool("git.snapshot").operation,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        )
 
     @read_only_tool(_typed_tool("git.distributions"))
-    def git_distributions(repository_root: str) -> dict:
-        """Summarize the distribution of commits and changes in repository history."""
-        return research(repository_root, _typed_tool("git.distributions").operation)
+    def git_distributions(repository_root: str, since_unix_time: int, limit: int) -> dict:
+        """Summarize bounded weekly commit counts and commit-message categories."""
+        return research(
+            repository_root,
+            _typed_tool("git.distributions").operation,
+            since_unix_time=since_unix_time,
+            limit=limit,
+        )
 
     register_catalog_tool("git.hotspots")
 
