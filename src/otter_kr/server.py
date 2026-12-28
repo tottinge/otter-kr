@@ -28,6 +28,7 @@ from otter_kr.git_topic_walk import walk_topic_history
 from otter_kr.operation_catalog import (
     OperationDefinition,
     OperationParameter,
+    compatibility_help,
     validate_operation_catalog,
 )
 from otter_kr.operation_registry import (
@@ -458,7 +459,8 @@ OPERATION_CATALOG = (
         operation="git.line_origins",
         title="Find Git line origins",
         description=(
-            "Find line origins at a Git revision for a repository-relative path and line list."
+            "Find line origins at a Git revision for a repository-relative path "
+            "using at least one line."
         ),
         parameters=(
             OperationParameter("repository_root", str),
@@ -946,7 +948,9 @@ OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.variable_cluster",
         title="Find a Python variable cluster",
-        description="Find related Python variables using a term or distinct identifier terms.",
+        description=(
+            "Find related Python variables using term or 2–8 distinct Python identifiers in terms."
+        ),
         parameters=(
             OperationParameter("repository_root", str),
             OperationParameter("term", str | None, default=None),
@@ -1122,7 +1126,10 @@ OPERATION_CATALOG = (
     OperationDefinition(
         operation="python.duplicates.compact",
         title="Compact duplicate Python helpers",
-        description="Return a compact duplicate-helper report for a Python repository.",
+        description=(
+            "Return a compact duplicate-helper report for a Python repository; "
+            "use detail='compact' when supplied."
+        ),
         parameters=(
             OperationParameter("repository_root", str),
             OperationParameter(
@@ -1277,6 +1284,7 @@ def create_server() -> FastMCP:
     @server.tool(
         name="research",
         title="Research a repository",
+        description=compatibility_help(OPERATION_CATALOG),
         annotations=ToolAnnotations(
             readOnlyHint=True,
             idempotentHint=True,
@@ -1307,35 +1315,6 @@ def create_server() -> FastMCP:
         paths: list[str] | None = None,
         detail: str | None = None,
     ) -> dict:
-        """Compatibility router for callers that cannot use an operation-specific typed tool.
-
-        Prefer the matching typed tool whenever one is available. Choose one admitted operation
-        and provide only the fields it needs.
-
-        The repository_root is the repository to inspect. The operation enum is authoritative.
-        Use term for a symbol, seed, carrier, commit reference, or the focus path required by
-        git.cochange.file, git.review_packet.file, and git.branch_additions. Use path for
-        python.carrier_guards and git.line_origins. Use paths for git.review_packet.files.
-
-        Bounded Git operations require both since_unix_time (positive Unix timestamp) and limit
-        (positive result cap): git.history, git.snapshot, git.distributions, git.hotspots,
-        git.cochange, git.cochange.file, git.cochange.pair, git.branch_additions,
-        git.review_packet, git.review_packet.file, git.review_packet.files,
-        git.review_packet.revision, git.topic_walk, and git.topic_family.
-
-        Term-based operations require term: git.topic, git.topic_hunks, git.topic_walk,
-        git.topic_family, python.names, python.neighborhood, python.neighborhood.structural,
-        python.neighborhood.historical, python.neighborhood.behavioral, python.seed_evidence,
-        python.discriminations, python.tests, python.external_field_rules, and
-        python.external_field_rules.history. git.line_origins requires term as the revision,
-        path, and at least one line. git.cochange.pair requires left_path and right_path.
-        python.variable_cluster accepts either term or 2–8 distinct Python identifiers in terms.
-        python.duplicates.compact accepts detail='compact' when detail is supplied.
-
-        If a request is rejected, use the structured error message and correction information to
-        repair the request and retry; do not invent an unsupported operation or field shape.
-        """
-
         request = ResearchRequest.create(
             repository_root,
             operation,

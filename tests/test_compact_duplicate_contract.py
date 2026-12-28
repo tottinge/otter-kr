@@ -28,7 +28,8 @@ def test_compact_discovery_retains_optional_detail_without_a_schema_enum():
 
     tool = asyncio.run(discover())
     assert tool.title == "Compact duplicate Python helpers"
-    assert tool.description == "Return a compact duplicate-helper report for a Python repository."
+    assert "compact duplicate-helper report" in tool.description
+    assert "detail='compact' when supplied" in tool.description
     assert tool.inputSchema == {
         "type": "object",
         "additionalProperties": False,

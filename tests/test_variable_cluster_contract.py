@@ -24,10 +24,8 @@ def test_variable_cluster_discovery_retains_only_three_typed_fields():
 
     tool = asyncio.run(discover())
     assert tool.title == "Find a Python variable cluster"
-    assert (
-        tool.description
-        == "Find related Python variables using a term or distinct identifier terms."
-    )
+    assert "related Python variables" in tool.description
+    assert "2–8 distinct Python identifiers in terms" in tool.description
     assert tool.inputSchema == {
         "type": "object",
         "additionalProperties": False,

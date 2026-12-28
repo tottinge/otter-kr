@@ -70,3 +70,52 @@ def test_catalog_accepts_distinct_operations_without_a_sorting_requirement(inven
     )
 
     assert operation_catalog.validate_operation_catalog(definitions) is None
+
+
+def test_router_help_tracks_catalog_documentation_and_compatibility_parameters(
+    monkeypatch, inventory_definition
+):
+    definition = replace(
+        inventory_definition,
+        description="Inspect a selected seed.",
+        parameters=(
+            operation_catalog.OperationParameter("repository_root", str),
+            operation_catalog.OperationParameter("seed", str, compatibility_name="term"),
+            operation_catalog.OperationParameter("detail", str, default="compact"),
+            operation_catalog.OperationParameter("limit", int | None, default=None, typed=False),
+        ),
+    )
+    definitions = tuple(
+        definition if item.operation == definition.operation else item
+        for item in server.OPERATION_CATALOG
+    )
+    monkeypatch.setattr(server, "OPERATION_CATALOG", definitions)
+
+    async def discover_help():
+        async with Client(server.create_server()) as client:
+            tools = await client.list_tools()
+        return tools[0].description
+
+    description = asyncio.run(discover_help())
+
+    assert (
+        "python.inventory(repository_root, term (seed), detail='compact', limit=None): "
+        "Inspect a selected seed."
+    ) in description
+    assert "python.structural_complexity(" not in description
+    assert "python.function_profile(" not in description
+
+
+def test_router_help_keeps_special_usage_rules_in_the_operation_descriptions():
+    async def discover_help():
+        async with Client(server.create_server()) as client:
+            return (await client.list_tools())[0].description
+
+    description = asyncio.run(discover_help())
+
+    assert "git.line_origins(repository_root, term (revision), path, lines):" in description
+    assert "at least one line" in description
+    assert "2–8 distinct Python identifiers in terms" in description
+    assert "detail='compact' when supplied" in description
+    assert "since_unix_time is a positive Unix timestamp" in description
+    assert "limit is a positive result cap" in description

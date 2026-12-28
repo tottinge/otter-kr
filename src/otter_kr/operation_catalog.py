@@ -163,3 +163,32 @@ def validate_operation_catalog(definitions: tuple[OperationDefinition, ...]) -> 
             raise ValueError(f"Duplicate tool name: {definition.name}")
         operations.add(definition.operation)
         tool_names.add(definition.name)
+
+
+def compatibility_help(definitions: tuple[OperationDefinition, ...]) -> str:
+    """Project compatibility usage from the same records as the typed tools."""
+    usages = []
+    for definition in definitions:
+        if not definition.compatibility:
+            continue
+        parameters = []
+        for parameter in definition.parameters:
+            label = parameter.compatibility_key
+            if label != parameter.name:
+                label += f" ({parameter.name})"
+            if parameter.default is not Parameter.empty:
+                label += f"={parameter.default!r}"
+            parameters.append(label)
+        usages.append(f"{definition.operation}({', '.join(parameters)}): {definition.description}")
+    return (
+        "Compatibility router for callers that cannot use an operation-specific typed tool.\n\n"
+        "Prefer the matching typed tool whenever one is available. Choose one admitted operation "
+        "and provide only its fields. Fields without defaults are required; descriptions state "
+        "alternatives and constraints. Names in parentheses identify typed-tool aliases; "
+        "use the compatibility field before the parentheses.\n\n"
+        "For history bounds, since_unix_time is a positive Unix timestamp and "
+        "limit is a positive result cap.\n\n"
+        + "\n".join(usages)
+        + "\n\nIf a request is rejected, use the structured error message and correction "
+        "information to repair the request and retry."
+    )

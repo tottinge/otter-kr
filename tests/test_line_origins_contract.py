@@ -29,10 +29,8 @@ def test_origins_discovery_exposes_revision_and_an_unconstrained_line_list():
 
     tool = asyncio.run(discover())
     assert tool.title == "Find Git line origins"
-    assert (
-        tool.description
-        == "Find line origins at a Git revision for a repository-relative path and line list."
-    )
+    assert "line origins at a Git revision" in tool.description
+    assert "at least one line" in tool.description
     assert tool.inputSchema == {
         "type": "object",
         "additionalProperties": False,
