@@ -13,6 +13,8 @@ from pydantic import Field
 from otter_kr.operation_registry import InvalidOperationQuery, OperationContext, ResearchRequest
 from otter_kr.repository_command import RepositoryCommand, reject_repository_error
 
+_OMITTED = object()
+
 
 def _invoke_research(
     definition: "OperationDefinition", research: Callable[..., dict], **arguments
@@ -94,10 +96,11 @@ class OperationDefinition:
     def request_values(
         self, request: ResearchRequest
     ) -> Iterator[tuple[OperationParameter, object]]:
-        """Project raw inputs for either parameter or grouped-query admission."""
+        """Apply record defaults before parameter or grouped-query admission."""
         for parameter in self.parameters:
             if parameter.name != "repository_root":
-                yield parameter, request.value(parameter.compatibility_key)
+                default = None if parameter.default is Parameter.empty else parameter.default
+                yield parameter, request.arguments.get(parameter.compatibility_key, default)
 
     def request_arguments(self, request: ResearchRequest) -> dict[str, object]:
         return {parameter.name: value for parameter, value in self.request_values(request)}
@@ -243,13 +246,22 @@ def register_compatibility_tool(
         Parameter("repository_root", Parameter.POSITIONAL_OR_KEYWORD, annotation=str),
         Parameter("operation", Parameter.POSITIONAL_OR_KEYWORD, annotation=operation_annotation),
         *[
-            Parameter(name, Parameter.POSITIONAL_OR_KEYWORD, annotation=annotation, default=None)
+            Parameter(
+                name,
+                Parameter.POSITIONAL_OR_KEYWORD,
+                annotation=annotation,
+                default=Field(
+                    default_factory=lambda: _OMITTED,
+                    json_schema_extra={"default": None},
+                ),
+            )
             for name, annotation in annotations.items()
         ],
     ]
 
     def research(repository_root: str, operation: str, **arguments) -> dict:
-        return execute(ResearchRequest.create(repository_root, operation, **arguments))
+        supplied = {name: value for name, value in arguments.items() if value is not _OMITTED}
+        return execute(ResearchRequest.create(repository_root, operation, **supplied))
 
     _register_tool(
         server,
