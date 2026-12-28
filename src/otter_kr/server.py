@@ -150,6 +150,21 @@ def _profile_class_target(definition: OperationDefinition, _research, **argument
     )
 
 
+def _capture_function_snapshot(definition: OperationDefinition, _research, **arguments) -> dict:
+    query = {name: value for name, value in arguments.items() if value is not None}
+    response = ResponseContext(definition.operation, query)
+    try:
+        if not Path(query["repository_root"]).is_absolute():
+            raise ValueError("repository_root must be an absolute path.")
+        target = FunctionTarget(query["path"], query["qualified_name"])
+        state = SnapshotState(arguments["revision"])
+    except ValueError as error:
+        return response.reject("invalid_query", str(error))
+    return _run_snapshot(
+        definition.prepare_command(query["repository_root"], target, state=state), response
+    )
+
+
 def _run_compact_duplicates(
     definition: OperationDefinition, request: ResearchRequest, context: OperationContext
 ) -> object:
@@ -1016,6 +1031,21 @@ OPERATION_CATALOG = (
         typed_invocation=_profile_class_target,
         compatibility=False,
     ),
+    OperationDefinition(
+        operation="python.design_snapshot",
+        title="Request Python design-state evidence",
+        description="Snapshot one Python function from the working tree or a resolved Git commit.",
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("path", str),
+            OperationParameter("qualified_name", str),
+            OperationParameter("revision", str | None, default=None),
+        ),
+        analyzer=lambda repository, target, *, state: state.snapshot_function(repository, target),
+        typed_invocation=_capture_function_snapshot,
+        compatibility=False,
+        repository_factory=GitRepository,
+    ),
 )
 
 OPERATION_REGISTRY = OperationRegistry(
@@ -1054,12 +1084,6 @@ class _TypedToolDescriptor:
 
 
 _TYPED_TOOL_DESCRIPTORS = (
-    _TypedToolDescriptor(
-        "python.design_snapshot",
-        "python_design_snapshot",
-        "Request Python design-state evidence",
-        "Snapshot one Python function from the working tree or a resolved Git commit.",
-    ),
     _TypedToolDescriptor(
         "python.design_snapshots",
         "python_design_snapshots",
@@ -1197,17 +1221,9 @@ def _run_bounded(
     return _run_operation(operation, command, term=term, **bounds.arguments())
 
 
-def _run_snapshot(
-    operation: str, repository_root: str, analyzer, selector: object, query: dict[str, object]
-) -> dict:
-    response = ResponseContext(operation, query)
+def _run_snapshot(command: RepositoryCommand, response: ResponseContext) -> dict:
     try:
-        return _execute_operation(
-            RepositoryCommand.prepare(
-                repository_root, analyzer, selector, repository_factory=GitRepository
-            ),
-            response,
-        )
+        return _execute_operation(command, response)
     except SnapshotSourceError as error:
         return response.reject(**error.to_dict())
 
@@ -1353,27 +1369,7 @@ def create_server() -> FastMCP:
 
     register_catalog_tool("python.complexity")
 
-    @read_only_tool(_typed_tool("python.design_snapshot"))
-    def python_design_snapshot(
-        repository_root: str, path: str, qualified_name: str, revision: str | None = None
-    ) -> dict:
-        """Capture one function from working-tree bytes or an immutable Git commit."""
-        query = {
-            "repository_root": repository_root,
-            "path": path,
-            "qualified_name": qualified_name,
-        }
-        if revision is not None:
-            query["revision"] = revision
-        operation = _typed_tool("python.design_snapshot").operation
-        try:
-            if not Path(repository_root).is_absolute():
-                raise ValueError("repository_root must be an absolute path.")
-            target = FunctionTarget(path, qualified_name)
-            state = SnapshotState(revision)
-        except ValueError as error:
-            return ResponseContext(operation, query).reject("invalid_query", str(error))
-        return _run_snapshot(operation, repository_root, state.snapshot_function, target, query)
+    register_catalog_tool("python.design_snapshot")
 
     @read_only_tool(_typed_tool("python.design_snapshots"))
     def python_design_snapshots(
@@ -1395,7 +1391,15 @@ def create_server() -> FastMCP:
             state = SnapshotState(revision)
         except ValueError as error:
             return ResponseContext(operation, query).reject("invalid_query", str(error))
-        return _run_snapshot(operation, repository_root, state.snapshot_functions, selection, query)
+        return _run_snapshot(
+            RepositoryCommand.prepare(
+                repository_root,
+                state.snapshot_functions,
+                selection,
+                repository_factory=GitRepository,
+            ),
+            ResponseContext(operation, query),
+        )
 
     register_catalog_tool("python.compare_design_snapshots")
 
