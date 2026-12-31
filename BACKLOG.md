@@ -32,7 +32,7 @@ make design judgments.
 | Area | Shipped baseline | Remaining work to select |
 | --- | --- | --- |
 | Structural complexity (KR-057) | Distinct operands, operation occurrences, structural paths, and per-measure diagnostics | Admit one unsupported syntax shape for one measure, with an explicit counting contract |
-| Function/class profiles (KR-058) | Exact and batch function profiles, class fields/methods, bounded decision/access/comprehension sites | Choose a concrete missing observation from a source-grounded analysis; no further profile slice is selected |
+| Function/class profiles (KR-058) | Exact and batch function profiles, class fields/methods, bounded decision/access/comprehension/call/return sites, and raw receiver-attribute sites | Choose a concrete missing observation from a source-grounded analysis; no further profile slice is selected |
 | Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
 | Consumer validation | General dogfooding and regression corpus | Independent reviewer/provider-effect trials remain open |
 

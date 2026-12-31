@@ -16,7 +16,7 @@ def snapshot(query: dict) -> dict:
     return asyncio.run(invoke())
 
 
-def test_committed_call_sites_use_the_captured_revision(tmp_path: Path) -> None:
+def test_committed_call_and_return_sites_use_the_captured_revision(tmp_path: Path) -> None:
     write_python(tmp_path, "service.py", "def sample(): return old_target()\n")
     git_repository(tmp_path, "service.py")
     baseline = git_commit(tmp_path, "baseline")
@@ -36,6 +36,10 @@ def test_committed_call_sites_use_the_captured_revision(tmp_path: Path) -> None:
     assert report["data"]["measurement_contract_version"] == "1"
     assert report["data"]["profile"]["call_sites"]["sites"][0]["callee"] == {
         "expression": "old_target",
+        "expression_truncated": False,
+    }
+    assert report["data"]["profile"]["return_sites"]["sites"][0]["value"] == {
+        "expression": "old_target()",
         "expression_truncated": False,
     }
 

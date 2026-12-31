@@ -237,6 +237,15 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   Expressions are normalized syntax, not original source text, and do not resolve target
   definitions, receiver types, or runtime dispatch. Function batches, class method profiles,
   and design snapshots include the same stream. Structural measurement contract `1` is unchanged.
+  The additive `return_sites` stream reports explicit return statements in source order,
+  retaining up to 16 sites with a total count and truncation flag. Each site has its statement
+  span and a `value` expression using the same normalization and 256-character bound as calls.
+  A bare return has `value = null`; `return None` retains the expression `None`. Functions
+  without explicit returns have no return sites; no implicit fall-through site is invented.
+  Nested definitions are excluded. Sites after an earlier return or inside `finally` remain
+  lexical observations: the stream does not determine reachability, actual outcomes, runtime
+  result types, async/generator semantics, or guard paths. All five profile/snapshot consumers
+  retain this evidence, including captured committed source. Existing measurements are unchanged.
 - A batch accepts 1–16 targets, parses each selected file once, and returns one profile per
   target in request order. Check each profile's `match_status` for missing, ambiguous,
   or unavailable definitions.

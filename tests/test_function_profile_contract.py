@@ -35,7 +35,7 @@ def invoke(tool, arguments):
         ),
     ],
 )
-def test_profile_consumers_preserve_call_site_evidence(tmp_path, tool, selector, profile_path):
+def test_profile_consumers_preserve_call_and_return_sites(tmp_path, tool, selector, profile_path):
     write_python(
         tmp_path,
         "service.py",
@@ -60,6 +60,19 @@ def test_profile_consumers_preserve_call_site_evidence(tmp_path, tool, selector,
     assert profile["call_sites"]["sites"][0]["arguments"]["items"] == [
         {"kind": "positional", "expression": "value", "expression_truncated": False},
     ]
+    assert profile["return_sites"] == {
+        "site_count": 1,
+        "truncated": False,
+        "sites": [
+            {
+                "line": 3,
+                "column": 8,
+                "end_line": 3,
+                "end_column": 38,
+                "value": {"expression": "self.client.send(value)", "expression_truncated": False},
+            },
+        ],
+    }
     assert profile["structural_complexity"]["operations"] == {"count": 3}
     assert profile["structural_complexity"]["paths"] == {"count": 1}
 

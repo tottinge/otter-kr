@@ -450,3 +450,95 @@ expectations independent, and retain all existing assertions. The extra boundary
 tests are characterization of first-green behavior, not additional claimed strict TDD cycles.
 Untracked-file disposition: none; all four changed files are existing tracked paths. Final suite
 and scan results will accompany the complete-state review.
+
+## Slice 5 preflight: explicit return-site evidence
+
+Slice 4 was committed as `138917c` after human review. Its exact state passed 1,410 tests,
+Ruff lint/format, and whitespace checks; the post-commit workspace is clean. No support server
+is running or will be started for this slice.
+
+Scope: additive `return_sites` in exact function profiles, focused behavior and public consumer
+tests, README, and this record. The smallest observation is an explicit return statement's
+source span and normalized value expression, preserving the syntactic distinction between a
+bare return and an explicit `return None`. No implicit fall-through return is invented.
+
+Direct consumers are exact/batch function profiles, class method profiles, and exact/batch
+design snapshots through the existing shared profile assembly. Snapshot comparison consumes
+existing structural counts. Preserve source admission, match status, diagnostics, identity,
+all current streams, numerical measurements, and measurement contract version 1.
+
+Test list (select one behavior at a time):
+
+1. Empty syntax, bare return, explicit None, and a supplied expression have faithful observations.
+2. The total and display truncation remain explicit at zero, one, 16, and 17 sites; expression
+   text uses the existing 256-character bound and truncation flag.
+3. Nested definitions and lambda bodies remain excluded; async functions, conditional expressions,
+   and textually unreachable returns remain lexical observations without execution claims.
+4. Public profile/snapshot consumers retain this stream, including captured committed bytes.
+
+Tidy First decision: After. Extend the existing shared body walker and normalized-expression
+owner. While green, review repeated span serialization across the streams and keep tests tied
+to public observations. No control-flow resolver, result-type inference, guard-path attribution,
+caller association, or dataflow analysis is admitted. All intended paths are existing tracked files.
+
+### Red evidence
+
+All four cases of `test_return_sites_preserve_explicit_return_syntax` failed against unchanged
+production because a successful profile has no `return_sites` stream. The examples specify no
+invented return for `pass`, a bare return with no expression, explicit None syntax, and an
+ordinary value expression. Command:
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-returns-red tests/test_function_profile_evidence.py::test_return_sites_preserve_explicit_return_syntax
+```
+
+### First green and refactor guards
+
+The smallest stream passed all 35 focused profile-evidence tests and the complete 1,414-test
+suite (53.39 seconds). Explicit returns are collected through the existing lexical walk and
+use the existing normalized-expression bound; no runtime outcome is inferred.
+
+Before refactoring, add green characterization for independent limits, long and multiline
+expressions, syntax variants, nested scopes, unreachable statements, finally clauses, async
+and generator bodies. Strengthen the existing five-consumer and committed-source examples
+without changing any existing expected measurement. These guards are characterization of
+the first green, not additional claimed strict TDD cycles.
+
+Refactor target: four stream serializers repeat the same source-span format. Give that format
+one small helper while retaining each stream's own selection, bounds, and value-specific fields.
+This removes repeated coordinate knowledge; it does not introduce a control-flow or result model.
+
+### Refactor review and compatibility
+
+All 96 focused profile/consumer guards passed before refactoring. The green refactor gives
+return, call, decision, and comprehension sites one `_source_span` helper. Each stream still
+owns its collection rules, limits, and additional fields. Normalized expressions retain their
+existing owner. No new public query, runtime-result model, or named pattern is introduced.
+
+The representation gain is one authoritative coordinate format (Unique/Coherent), with return
+syntax available for consumer interpretation (Clear). The helper adds calls and temporary
+span dictionaries; it does not remove a runtime responsibility or prove that total complexity
+fell. Keep that cost separate from the repeated formatting knowledge it replaces.
+
+Scoped review covers all four span-using serializers, the lexical body walker, the shared
+profile entry points, class method composition, immutable source capture, and snapshot
+comparison. Existing fields and measurements retain their semantics. Finally/unsupported-path
+diagnostics remain explicit alongside return syntax; unreachable sites never become claims
+about supported outcomes. No required follow-up was found inside this admission. Connecting
+producer values to consumers and associating incoming callers remain separate evidence work.
+
+Test-refactor decision: retain independent literal locations and values, add boundary and
+counterexample characterization while green, and extend existing consumer checks without
+weakening their assertions. The extra examples are not claimed as separate red/green cycles.
+Documentation scope also refreshes the current backlog capability row to include the profile
+observations admitted in this series. Untracked-file disposition: none; all seven changed paths
+are existing tracked files. No support server was started.
+
+Final verification commands (results accompany the complete-state review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-returns-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```

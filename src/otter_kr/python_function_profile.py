@@ -29,6 +29,7 @@ _DECISION_SITE_LIMIT = 16
 _ATTRIBUTE_SITE_LIMIT = 16
 _COMPREHENSION_SITE_LIMIT = 16
 _CALL_SITE_LIMIT = 16
+_RETURN_SITE_LIMIT = 16
 _CALL_ARGUMENT_LIMIT = 16
 _EXPRESSION_CHARACTER_LIMIT = 256
 
@@ -141,6 +142,7 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
     accesses: list[tuple[int, int, str, list[str]]] = []
     comprehensions: list[ast.expr] = []
     calls: list[ast.Call] = []
+    returns: list[ast.Return] = []
     for statement in node.body:
         for candidate, parent in _body_nodes(statement, node):
             if isinstance(candidate, ast.If):
@@ -157,12 +159,24 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
                 comprehensions.append(candidate)
             elif isinstance(candidate, ast.Call):
                 calls.append(candidate)
+            elif isinstance(candidate, ast.Return):
+                returns.append(candidate)
     return {
         "if_guards": _bounded_decision_sites(guards),
         "comparisons": _bounded_decision_sites(comparisons, include_operators=True),
         "attribute_accesses": _bounded_attribute_sites(accesses),
         "comprehensions": _bounded_comprehension_sites(comprehensions),
         "call_sites": _bounded_call_sites(calls),
+        "return_sites": _bounded_return_sites(returns),
+    }
+
+
+def _source_span(node: ast.expr | ast.stmt) -> dict[str, object]:
+    return {
+        "line": node.lineno,
+        "column": node.col_offset,
+        "end_line": node.end_lineno,
+        "end_column": node.end_col_offset,
     }
 
 
@@ -196,10 +210,7 @@ def _bounded_call_sites(calls: list[ast.Call]) -> dict[str, object]:
         )
         sites.append(
             {
-                "line": call.lineno,
-                "column": call.col_offset,
-                "end_line": call.end_lineno,
-                "end_column": call.end_col_offset,
+                **_source_span(call),
                 "callee": _expression_evidence(call.func),
                 "arguments": {
                     "argument_count": len(arguments),
@@ -213,18 +224,30 @@ def _bounded_call_sites(calls: list[ast.Call]) -> dict[str, object]:
     return {"site_count": len(calls), "truncated": len(calls) > _CALL_SITE_LIMIT, "sites": sites}
 
 
+def _bounded_return_sites(returns: list[ast.Return]) -> dict[str, object]:
+    returns.sort(key=lambda statement: (statement.lineno, statement.col_offset))
+    return {
+        "site_count": len(returns),
+        "truncated": len(returns) > _RETURN_SITE_LIMIT,
+        "sites": [
+            {
+                **_source_span(statement),
+                "value": (
+                    _expression_evidence(statement.value) if statement.value is not None else None
+                ),
+            }
+            for statement in returns[:_RETURN_SITE_LIMIT]
+        ],
+    }
+
+
 def _bounded_decision_sites(
     expressions: list[ast.expr], *, include_operators: bool = False
 ) -> dict[str, object]:
     expressions.sort(key=lambda expression: (expression.lineno, expression.col_offset))
     sites = []
     for expression in expressions[:_DECISION_SITE_LIMIT]:
-        site: dict[str, object] = {
-            "line": expression.lineno,
-            "column": expression.col_offset,
-            "end_line": expression.end_lineno,
-            "end_column": expression.end_col_offset,
-        }
+        site = _source_span(expression)
         if include_operators and isinstance(expression, ast.Compare):
             site["operators"] = [_comparison_operator(operator) for operator in expression.ops]
         sites.append(site)
@@ -278,10 +301,7 @@ def _bounded_comprehension_sites(expressions: list[ast.expr]) -> dict[str, objec
         )
         sites.append(
             {
-                "line": expression.lineno,
-                "column": expression.col_offset,
-                "end_line": expression.end_lineno,
-                "end_column": expression.end_col_offset,
+                **_source_span(expression),
                 "generator_count": len(expression.generators),
                 "filter_count": sum(len(generator.ifs) for generator in expression.generators),
                 "conditional_result": any(_contains_result_condition(part) for part in result),

@@ -8,6 +8,141 @@ def evidence(body: str) -> dict[str, object]:
     return profile_python_source(PythonSource("sample.py", body.encode()), "sample")
 
 
+@pytest.mark.parametrize(
+    "statement,end_column,value",
+    [
+        ("pass", None, None),
+        ("return", 10, None),
+        ("return None", 15, {"expression": "None", "expression_truncated": False}),
+        ("return value", 16, {"expression": "value", "expression_truncated": False}),
+    ],
+    ids=["no-return", "bare-return", "explicit-none", "expression"],
+)
+def test_return_sites_preserve_explicit_return_syntax(statement, end_column, value):
+    profile = evidence(f"def sample(value):\n    {statement}\n")
+    expected_sites = (
+        []
+        if end_column is None
+        else [{"line": 2, "column": 4, "end_line": 2, "end_column": end_column, "value": value}]
+    )
+
+    assert profile["return_sites"] == {
+        "site_count": len(expected_sites),
+        "truncated": False,
+        "sites": expected_sites,
+    }
+
+
+@pytest.mark.parametrize(
+    "count,shown,truncated", [(0, 0, False), (1, 1, False), (16, 16, False), (17, 16, True)]
+)
+def test_return_sites_keep_lexical_total_order_and_limit(count, shown, truncated):
+    body = "".join(f"    return value_{index}\n" for index in range(count)) or "    pass\n"
+
+    profile = evidence("def sample():\n" + body)
+
+    stream = profile["return_sites"]
+    assert stream["site_count"] == count
+    assert stream["truncated"] is truncated
+    assert [site["value"]["expression"] for site in stream["sites"]] == [
+        f"value_{index}" for index in range(shown)
+    ]
+    assert [site["line"] for site in stream["sites"]] == list(range(2, shown + 2))
+    assert profile["structural_complexity"]["paths"] == {"count": 1}
+
+
+@pytest.mark.parametrize("length,truncated", [(256, False), (257, True)])
+def test_return_expression_text_has_an_explicit_bound(length, truncated):
+    profile = evidence(f"def sample():\n    return {'x' * length}\n")
+
+    assert profile["return_sites"]["sites"][0]["value"] == {
+        "expression": "x" * 256,
+        "expression_truncated": truncated,
+    }
+
+
+def test_return_site_span_preserves_multiline_source_location():
+    profile = evidence("def sample():\n    return (\n        first,\n        second,\n    )\n")
+
+    assert profile["return_sites"]["sites"] == [
+        {
+            "line": 2,
+            "column": 4,
+            "end_line": 5,
+            "end_column": 5,
+            "value": {"expression": "(first, second)", "expression_truncated": False},
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "expression,normalized",
+    [
+        ("[]", "[]"),
+        ("{'kind': 'ok', 'value': value}", "{'kind': 'ok', 'value': value}"),
+        ("left if ready else right", "left if ready else right"),
+        ("first, second", "(first, second)"),
+    ],
+)
+def test_return_values_describe_expressions_without_inferring_result_types(expression, normalized):
+    stream = evidence(f"def sample():\n    return {expression}\n")["return_sites"]
+
+    assert stream["site_count"] == 1
+    assert stream["sites"][0]["value"] == {
+        "expression": normalized,
+        "expression_truncated": False,
+    }
+
+
+def test_return_sites_exclude_nested_definitions_but_retain_unreachable_syntax():
+    profile = evidence(
+        "def sample():\n"
+        "    def nested(): return hidden\n"
+        "    async def later(): return hidden_async\n"
+        "    class Nested:\n"
+        "        def method(self): return hidden_class\n"
+        "    return first\n"
+        "    return second\n"
+    )
+
+    assert [site["value"]["expression"] for site in profile["return_sites"]["sites"]] == [
+        "first",
+        "second",
+    ]
+
+
+def test_return_sites_do_not_resolve_finally_outcomes_or_hide_measure_diagnostics():
+    profile = evidence(
+        "def sample():\n    try:\n        return first\n    finally:\n        return override\n"
+    )
+
+    assert [site["value"]["expression"] for site in profile["return_sites"]["sites"]] == [
+        "first",
+        "override",
+    ]
+    assert "diagnostic" in profile["structural_complexity"]["paths"]
+
+
+@pytest.mark.parametrize(
+    "source,expression,calls",
+    [
+        ("async def sample():\n    return await fetch()\n", "await fetch()", 1),
+        ("def sample():\n    yield value\n    return terminal\n", "terminal", 0),
+        ("def sample():\n    return lambda: hidden()\n", "lambda: hidden()", 0),
+    ],
+    ids=["async", "generator", "lambda-expression"],
+)
+def test_return_expressions_preserve_syntax_without_changing_call_scope(source, expression, calls):
+    profile = evidence(source)
+
+    assert profile["return_sites"]["site_count"] == 1
+    assert profile["return_sites"]["sites"][0]["value"] == {
+        "expression": expression,
+        "expression_truncated": False,
+    }
+    assert profile["call_sites"]["site_count"] == calls
+
+
 def test_call_site_preserves_callee_and_supplied_argument_forms():
     profile = evidence(
         "def sample(service, value, values, options):\n"
