@@ -351,3 +351,102 @@ inside this admission; binding-aware caller association remains separate evidenc
 
 Untracked-file disposition: no new non-ignored paths are needed. All changes are to existing
 tracked files. Final full-suite and scan results will accompany the complete-state review.
+
+## Slice 4 preflight: direct receiver-attribute evidence
+
+Slice 3 was committed as `0f59737` after human review. Its exact state passed 1,394 tests,
+Ruff lint/format, and whitespace checks; the post-commit workspace is clean. No support server
+is running or will be started for this slice.
+
+Scope: `python_class_profile.py`, existing class-profile behavioral/contract tests, README,
+and this record. The smallest behavior is observing direct receiver-attribute syntax in a
+class method when the attribute lacks a class-body annotation. This closes the demonstrated
+`StructuralNeighborhoodBuilder` gap without claiming field identity, invariants, cohesion,
+semantic ownership, or a recommendation to split or extract a class.
+
+Direct production caller: the `python.class_profile` operation in `server.py` invokes
+`profile_python_class`. The field-access helper is private to the class-profile module.
+Existing tests protect exact target selection, method limits, receiver names, augmented
+assignments, static/nested-scope exclusions, native validation, and source diagnostics.
+The existing MCP test deliberately excludes `receiver.undeclared` from `field_accesses`.
+Preserve that contract and annotation density. Add the independently bounded
+`receiver_attribute_accesses` stream to each returned method instead of widening old counts.
+
+Test list (select one behavior at a time):
+
+1. An unannotated receiver attribute has read, write, read/write, or delete evidence with
+   its source location; existing declared-field evidence and density remain unchanged.
+2. Empty, exact-limit, and over-limit streams keep total counts and independent bounds.
+3. Only the first positional parameter's direct attributes are selected; other receivers,
+   nested definitions, lambdas, and recognized static methods are excluded.
+4. Member lookups may name fields, properties, or methods; aliases and runtime identity are
+   not inferred. Class methods are syntax through their first receiver, not instance claims.
+5. Declared-field evidence remains available even when unrelated receiver sites consume the
+   new stream's display limit; ordinary __init__ stores are visible in real builder profiles.
+
+Tidy First decision: After. Establish the missing behavior first. While green, review any
+duplicated receiver selection, body traversal, and bounding rules; prefer one observation
+source with compatibility and raw-attribute projections if that improves the representation.
+No new class or pattern framework is required. All intended paths are existing tracked files;
+no new untracked files are planned.
+
+### Red evidence
+
+All four cases of `test_class_profile_reports_unannotated_receiver_attribute_syntax`
+failed against unchanged production because the successful method profile has no
+`receiver_attribute_accesses` stream. Each case also specifies that legacy declared-field
+evidence and annotation density retain their current meanings. Command:
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-receiver-red tests/test_class_profile_contract.py::test_class_profile_reports_unannotated_receiver_attribute_syntax
+```
+
+### First green and refactor guards
+
+The smallest additive stream passed 19 focused class-profile/compatibility checks and all
+1,398 tests (50.84 seconds). The existing declared-field expectations were not changed.
+The first green duplicates receiver selection, static-method exclusion, and lexical traversal
+between the old field stream and the new attribute stream. That duplication is now a concrete
+Unique/Coherent concern: future scope changes could make the views disagree.
+
+Before refactoring, add green characterization for independent limits, empty streams, aliases,
+other objects, nested scopes, receiver forms, deleted declared fields, and constructor/later-read
+examples. Keep independent expected results. A small fixture helper removes repeated temporary
+repository/MCP setup without deriving expectations from the analyzer. These guards characterize
+the first-green behavior; they are not claimed as separate red/green cycles.
+
+Target representation: collect the selected method's receiver observations once, then derive
+the legacy declared-field view and the raw-attribute view from that complete observation set.
+Apply each display limit after projection. Preserve legacy omission of delete sites and its
+`field` key, while the new view uses `attribute` and includes deletes. Keep returned operation
+lists separate between views. No new public query, class, semantic classification, or pattern
+framework is needed; the useful pattern is one source with derived views.
+
+### Refactor review and compatibility
+
+All 31 focused characterization/compatibility checks passed before the production refactor.
+The refactor collects receiver sites once per selected method and derives two independently
+bounded views. The collector owns source ordering; a shared bounded projection owns counts,
+keys, and operation-list copies. Named tuple components keep the declared-field filter explicit. Symbol-aware renaming
+changes the private bound name to `_ACCESS_SITE_LIMIT` to reflect both views. The refactored
+code passed 47 focused class/function-profile and MCP checks before this final naming/clarity pass.
+
+The improvement removes duplicated receiver/static/traversal policy from the first green and
+gives raw observations and the compatibility view one source. It adds a projection helper and
+method composer; no class or semantic cluster model is introduced. This improves Unique and
+Coherent, and makes the evidence distinction Clear. The same AST body-selection policy remains;
+no whole-system complexity or target-design quality claim follows from the new stream.
+
+Scoped review covers class selection, both access projections, the shared function-body walker
+and attribute-operation helper, the MCP caller, and the original declared-field tests. Existing
+source and query admission, method limits, diagnostics, field density, and function measures
+retain their owners and meanings. Legacy declared-field sites remain visible after unrelated
+raw sites reach the new display limit; legacy deletion behavior remains protected. No required
+follow-up was found inside this admission. Method/field grouping, boundary judgment, and incoming
+caller association remain consumer reasoning or separate evidence admissions.
+
+Test-refactor decision: share only incidental source/repository setup, keep role and location
+expectations independent, and retain all existing assertions. The extra boundary/counterexample
+tests are characterization of first-green behavior, not additional claimed strict TDD cycles.
+Untracked-file disposition: none; all four changed files are existing tracked paths. Final suite
+and scan results will accompany the complete-state review.

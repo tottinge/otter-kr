@@ -11,9 +11,13 @@ from otter_kr.python_function_profile import (
     _profile_matches,
 )
 from otter_kr.python_primitive_density import _measure_annotations
-from otter_kr.python_sources import FunctionCollector, collect_tracked_python_trees
+from otter_kr.python_sources import (
+    CollectedFunction,
+    FunctionCollector,
+    collect_tracked_python_trees,
+)
 
-_FIELD_SITE_LIMIT = 16
+_ACCESS_SITE_LIMIT = 16
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,17 +38,17 @@ class _ClassCollector(FunctionCollector):
         super().visit_ClassDef(node)
 
 
-def _method_field_accesses(
-    node: ast.FunctionDef | ast.AsyncFunctionDef, fields: set[str]
-) -> dict[str, object]:
-    """Find syntactic accesses through the first positional parameter's name."""
+def _receiver_attribute_sites(
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> list[tuple[int, int, str, list[str]]]:
+    """Observe direct receiver syntax once, before either view's filters or limits."""
     positional = [*node.args.posonlyargs, *node.args.args]
     static = any(
         ast.unparse(decorator) in {"staticmethod", "builtins.staticmethod"}
         for decorator in node.decorator_list
     )
     sites = []
-    if positional and fields and not static:
+    if positional and not static:
         receiver = positional[0].arg
         for statement in node.body:
             for access, parent in _body_nodes(statement, node):
@@ -52,20 +56,48 @@ def _method_field_accesses(
                     isinstance(access, ast.Attribute)
                     and isinstance(access.value, ast.Name)
                     and access.value.id == receiver
-                    and access.attr in fields
                 ):
                     continue
-                operations = _attribute_operations(access, parent)
+                operations = (
+                    ["delete"]
+                    if isinstance(access.ctx, ast.Del)
+                    else _attribute_operations(access, parent)
+                )
                 if operations:
                     sites.append((access.lineno, access.col_offset, access.attr, operations))
     sites.sort()
+    return sites
+
+
+def _bounded_access_sites(
+    sites: list[tuple[int, int, str, list[str]]], attribute_key: str
+) -> dict[str, object]:
     return {
         "site_count": len(sites),
-        "truncated": len(sites) > _FIELD_SITE_LIMIT,
+        "truncated": len(sites) > _ACCESS_SITE_LIMIT,
         "sites": [
-            {"field": field, "line": line, "column": column, "operations": operations}
-            for line, column, field, operations in sites[:_FIELD_SITE_LIMIT]
+            {
+                attribute_key: attribute,
+                "line": line,
+                "column": column,
+                "operations": list(operations),
+            }
+            for line, column, attribute, operations in sites[:_ACCESS_SITE_LIMIT]
         ],
+    }
+
+
+def _profile_method(method: CollectedFunction, fields: set[str]) -> dict[str, object]:
+    sites = _receiver_attribute_sites(method.node)
+    declared_sites = [
+        (line, column, attribute, operations)
+        for line, column, attribute, operations in sites
+        if attribute in fields and operations != ["delete"]
+    ]
+    return {
+        **_profile_matches([method], []),
+        "field_accesses": _bounded_access_sites(declared_sites, "field"),
+        "receiver_attribute_accesses": _bounded_access_sites(sites, "attribute"),
     }
 
 
@@ -117,12 +149,6 @@ def profile_python_class(repository: Path, query: ClassProfileQuery) -> dict[str
         },
         "method_count": len(methods),
         "methods_truncated": len(methods) > query.limit,
-        "methods": [
-            {
-                **_profile_matches([method], []),
-                "field_accesses": _method_field_accesses(method.node, fields),
-            }
-            for method in methods[: query.limit]
-        ],
+        "methods": [_profile_method(method, fields) for method in methods[: query.limit]],
         "warnings": warnings,
     }

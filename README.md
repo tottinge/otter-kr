@@ -245,6 +245,17 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   and a maximum of 16. Each method includes up to 16 observed read or write sites
   for directly annotated fields accessed through the receiver's name. Check
   `methods_truncated` and each method's field-access truncation flag.
+  Each method also has `receiver_attribute_accesses` for direct attribute reads, writes,
+  augmented writes, and deletes through its first positional parameter's name, including
+  attributes without class-body annotations. It retains up to 16 source-ordered sites with
+  a total count and truncation flag independent of `field_accesses`. The legacy declared-field
+  view keeps its existing read/write semantics, and annotation density still counts only
+  class-body annotations. A receiver lookup may refer to a field, property, or method;
+  the stream does not classify it or infer object identity, aliases, invariants, or ownership.
+  Other objects, deeper attribute hops, nested definitions and lambda bodies are excluded.
+  Recognized `staticmethod` and `builtins.staticmethod` methods are excluded; decorator aliases
+  are not resolved. Class methods report syntax through their first receiver without asserting
+  that it is an instance. Empty evidence does not establish that a class has no state.
 
 A structural measure returns a diagnostic when its syntax rules cannot produce a count.
 Other measurements in the same profile can still be available. These are per-definition measures:
