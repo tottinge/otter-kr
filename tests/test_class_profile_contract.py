@@ -32,6 +32,46 @@ def profile_source(tmp_path, source, *, limit=8):
     return response["data"]
 
 
+@pytest.mark.parametrize("qualified_name", ["Outer.Inner", "factory.Local", "Outer.make.Local"])
+def test_class_selection_keeps_nested_lexical_names_and_direct_method_kind(
+    tmp_path, qualified_name
+):
+    write_python(
+        tmp_path,
+        "nested.py",
+        (
+            "class Outer:\n"
+            "    class Inner:\n"
+            "        async def run(self): pass\n"
+            "    def make(self):\n"
+            "        class Local:\n"
+            "            async def run(self): pass\n"
+            "def factory():\n"
+            "    class Local:\n"
+            "        async def run(self): pass\n"
+        ),
+    )
+    git_repository(tmp_path, "nested.py")
+
+    response = invoke(
+        {
+            "repository_root": str(tmp_path),
+            "path": "nested.py",
+            "qualified_name": qualified_name,
+        }
+    ).data
+
+    assert response["status"] == "ok", response
+    profile = response["data"]
+    assert profile["match_status"] == "found"
+    assert profile["class"]["qualified_name"] == qualified_name
+    assert profile["method_count"] == 1
+    assert [
+        (method["function"]["qualified_name"], method["function"]["kind"])
+        for method in profile["methods"]
+    ] == [(qualified_name + ".run", "method")]
+
+
 @pytest.mark.parametrize(
     "statement,column,operations",
     [

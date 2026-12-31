@@ -6,6 +6,7 @@ import ast
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from otter_kr.git_files import GitCliFileSource, TrackedFileSource
 from otter_kr.python_source import PythonSource
@@ -90,21 +91,29 @@ def collect_tracked_functions(
         yield from collector.definitions
 
 
+@dataclass(frozen=True, slots=True)
+class _DefinitionContext:
+    name: str
+    kind: Literal["class", "function"]
+
+    @property
+    def child_function_kind(self) -> Literal["method", "function"]:
+        return "method" if self.kind == "class" else "function"
+
+
 class FunctionCollector(ast.NodeVisitor):
     def __init__(self, relative_path: str) -> None:
         self.relative_path = relative_path
-        self.stack: list[str] = []
+        self.stack: list[_DefinitionContext] = []
         self.definitions: list[CollectedFunction] = []
 
     def qualified_name(self, name: str) -> str:
-        components = [
-            component[7:-1] if component.startswith("<class:") else component
-            for component in self.stack
-        ]
+        components = [context.name for context in self.stack]
         return ".".join([*components, name])
 
-    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef, kind: str) -> None:
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         qualname = self.qualified_name(node.name)
+        kind = self.stack[-1].child_function_kind if self.stack else "function"
         definition = CollectedFunction(
             node=node,
             path=self.relative_path,
@@ -115,21 +124,17 @@ class FunctionCollector(ast.NodeVisitor):
             end_line=node.end_lineno or node.lineno,
         )
         self.definitions.append(definition)
-        self.stack.append(node.name)
+        self.stack.append(_DefinitionContext(name=node.name, kind="function"))
         self.generic_visit(node)
         self.stack.pop()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self._visit_function(
-            node, "method" if self.stack and self.stack[-1].startswith("<class:") else "function"
-        )
+        self._visit_function(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self._visit_function(
-            node, "method" if self.stack and self.stack[-1].startswith("<class:") else "function"
-        )
+        self._visit_function(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
-        self.stack.append(f"<class:{node.name}>")
+        self.stack.append(_DefinitionContext(name=node.name, kind="class"))
         self.generic_visit(node)
         self.stack.pop()

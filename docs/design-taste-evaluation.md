@@ -755,3 +755,95 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 8: explicit lexical definition contexts
+
+### Preflight and characterization
+
+Start from clean `b068aa2`. Scope: replace `FunctionCollector`'s encoded class-context
+strings with explicit immutable context values. Preserve traversal, ordered definitions,
+qualified names, function/method classification, AST nodes, and source locations. No new
+evidence admission or runtime name-resolution claim is intended.
+
+The first evidence query was Otter's file review packet for `python_sources.py`, with
+`since_unix_time=1796083200`, `limit=8`, tip `HEAD`. Its history is truncated; Python evidence
+has no warnings. The class-profile follow-up shows the stack, prefix checks, and encoded
+class construction; its six methods are not truncated. Raw receiver accesses are lexical
+observations, not ownership verdicts. The packet's test-name mapping does not establish
+execution coverage. Serena references and bounded source inspection identify the direct users:
+`collect_tracked_functions`, `profile_python_source_functions`, and `_ClassCollector` (which
+uses `qualified_name` and delegates class entry). None reads the stack. Downstream function
+profiles, cyclomatic/structural measurements, class profiles, and snapshots consume collected
+names, kinds, source nodes, and locations. Keep their public contracts unchanged.
+
+The existing complexity/function-profile/class-profile focused suite passed 48 tests. Beck
+test list: empty module; synchronous/asynchronous nested functions and local classes; restoration
+to enclosing class/function/module; conditional class members; duplicate declarations; source
+node identity and spans; class-profile selection through the subclass. Add behavioral guards
+before production edits. This is characterization plus green refactoring, not strict TDD:
+no new externally missing behavior is intended and no artificial red will be introduced.
+
+Untracked-file disposition chosen before creation: **add** `tests/test_python_sources.py`.
+All other planned changes are tracked (`python_sources.py`, class-profile contract tests,
+and this record). An existing support server (PID 31001) was found; do not start another.
+Stop it during cleanup before the commit protocol and verify no leftovers.
+
+All 57 focused checks, including nine new characterization cases, pass against unchanged
+production. No red result was established. The tests observe discovered definitions and
+the public class-profile result; none asserts the stack's layout or the proposed type.
+
+### Representation decision
+
+Compare the incumbent encoded strings, a plain `(name, kind)` pair, an immutable named
+context value, and polymorphic visitor states. The pair preserves meaning but leaves positional
+access conventions. Choose a private `_DefinitionContext` with explicit name/kind and the
+rule for a directly contained function's kind. Keep traversal in `FunctionCollector`.
+State classes would introduce dispatch without behavioral variation to own. The incoming-call
+collector's `_DefinitionSite` carries source provenance and has different traversal promises;
+do not make either collector depend on the other's private model.
+
+Replacement accounting: remove class-marker formatting, prefix tests, name slicing, and the
+two callbacks' independent classification expressions. Retain the stack's entry/exit protocol,
+AST visitation, ordered result construction, qualified-name joining, and separate sync/async
+callbacks. Add one immutable context type, its child-kind property, and construction on class
+and function entry. The existing `_visit_function` owns one current-context classification
+instead of accepting a kind selected independently by both callbacks.
+
+The target protects the distinction the producer already knows at AST entry. It improves
+Developed/Clear by carrying explicit meaning and Unique/Easy by gathering classification.
+There is no new traversal protocol or runtime resolver. An added type/constructor is not an
+inherent burden; assess its replacement of the encoding machinery. No overall structural
+complexity reduction is claimed from per-function counts or shorter callbacks.
+
+### Green result and scoped review
+
+After the production refactor, the same 57 focused tests pass (2.81 seconds), with no
+expectation changes. The test-refactor decision is to share only the sync/async input variation;
+keep independently written expected names/kinds and source spans. No additional test abstraction
+is warranted: these guards can contradict a broken stack/classification implementation and do
+not inspect `_DefinitionContext` or stack entries.
+
+Post-change Otter profiles for `FunctionCollector.qualified_name`, `_visit_function`, and
+`_DefinitionContext.child_function_kind` all match, have no warnings, and have untruncated call
+and return streams. They expose direct name access, explicit context construction, and the
+child-kind decision. The extra constructor call represents existing context-entry work; it does
+not establish an extra responsibility or a complexity verdict. Behavioral protection comes
+from tests executing the changed code, not from these syntax observations.
+
+Scoped review covers every collector entry/exit, the class-profile subclass, original-node
+consumers, captured-source profiles, and the complexity/structural measurement callers. Empty
+scope, nested sync/async functions/classes, duplicate declarations, source metadata, restoration,
+and subclass selection remain protected. No required follow-up was found. The immutable context
+replaces the string protocol rather than wrapping it; no class-marker encoding remains in this
+collector. Working is checked by the focused and complete suites. The result strengthens
+Developed, Clear, Unique, and Coherent without a new coordination protocol; no material peer
+loss was identified. This was the implementing agent's scoped review, not an independent trial.
+
+Final full-state verification commands (results accompany the staged review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-context-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```
