@@ -78,7 +78,11 @@ from otter_kr.python_names import find_names
 from otter_kr.python_neighborhood import find_python_neighborhood
 from otter_kr.python_object_lifecycle import find_object_lifecycle
 from otter_kr.python_primitive_density import analyze_primitive_density
-from otter_kr.python_snapshot_comparison import SnapshotComparisonError, compare_design_snapshots
+from otter_kr.python_snapshot_comparison import (
+    SnapshotComparisonError,
+    compare_design_scopes,
+    compare_design_snapshots,
+)
 from otter_kr.python_structural_complexity import (
     analyze_python_structural_complexity,
     supports_structural_measure,
@@ -611,6 +615,20 @@ OPERATION_CATALOG = (
             OperationParameter("after", dict),
         ),
         analyzer=compare_design_snapshots,
+        typed_invocation=_compare_supplied_reports,
+        compatibility=False,
+    ),
+    OperationDefinition(
+        operation="python.compare_design_scopes",
+        title="Compare captured design selections",
+        description=(
+            "Compare exact matches and retain unmatched observations from two complete selections."
+        ),
+        parameters=(
+            OperationParameter("before", dict),
+            OperationParameter("after", dict),
+        ),
+        analyzer=compare_design_scopes,
         typed_invocation=_compare_supplied_reports,
         compatibility=False,
     ),

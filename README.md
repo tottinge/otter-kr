@@ -173,6 +173,23 @@ Comparison works offline on supplied observations: it does not reopen repositori
 profiles, or certify report authenticity. Both success and rejection envelopes have an empty
 `query`, avoiding duplication of report payloads.
 
+`python_compare_design_scopes(before, after)` admits different selections using the same
+complete-report, repository-identity, measurement, and offline-validation rules. Each side must
+still select 1–16 distinct targets. Its `scope` preserves `before_targets` and `after_targets`
+in request order. `comparisons` contains only exact path/qualified-name matches, in baseline
+order, with the same individual counts, provenance, and signed deltas as the strict tool.
+`before_only` and `after_only` retain each unmatched target's source identity, function location,
+and observed counts in that side's request order. All three are lists, including when empty;
+the union can contain up to 32 targets. An unusable unmatched row rejects the entire operation.
+
+Use this when an extraction or other representation change needs different selected owners on
+each side. A target selected only before might still exist after: selection membership does not
+establish addition, removal, movement, or a rename. Exact matches do not prove semantic identity
+either. Unmatched observations have no invented counterpart, zero substitute, or delta. The
+result states these limitations and does not total complexity or decide whether the refactoring
+improved the design. Consumers choose the affected scope and account for retained, replaced,
+and added responsibilities. The original strict comparison still rejects unequal target sets.
+
 ### Python structural complexity
 
 Call `python_structural_complexity` with a `repository_root` and a `measure`. The report

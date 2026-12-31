@@ -674,3 +674,84 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 7: compare explicitly different captured selections
+
+### Preflight and test list
+
+Slice 6 is committed as `adfc5e0`; the workspace was clean. The existing comparison's
+63 focused tests pass. Its only production caller is the typed operation registered in
+`server.py`; tests also call the public analyzer directly. The shared typed handler catches
+`SnapshotComparisonError`, uses an empty query, and does not open a repository. Preserve
+the existing exact-target-set contract, ordering, rejection codes, and offline behavior.
+The connected review-packet transport returned `Transport closed`; bounded source/caller/test
+inspection supplies the missing evidence. No support server was started.
+
+Smallest admission: a separate typed `python_compare_design_scopes(before, after)` operation
+for two complete 1–16-target batch reports with the same repository root and supported
+measurement contract. Report exact matches in baseline order, with the existing individual
+deltas; preserve observations for targets selected only before or only after in each request's
+order. Selection differences do not prove creation, deletion, movement, or semantic identity.
+There are no unmatched deltas, zero substitutes, aggregate counts, or design judgments.
+
+Beck test list: mixed overlap through MCP; empty/singleton/full overlap and disjoint scopes;
+exact path/name identity and request ordering; unmatched source/count preservation; malformed,
+incomplete, contradictory, wrong-root/contract reports; closed offline transport and schema;
+input immutability and 16-target bounds. Keep rejection atomic even when an unusable target
+has no counterpart. Shared validation is a green refactor candidate; no preparatory tidy is
+needed before the first red. Existing tracked files suffice; there are no untracked paths.
+
+### Red, green, and representation review
+
+The public mixed-selection test failed against unchanged production with
+`Unknown tool: 'python_compare_design_scopes'` (1 failed). The minimal implementation adds a
+typed-only operation and reuses the established complete-report reader and exact-target
+comparison. All 64 focused tests then passed, followed by the complete 1,483-test suite
+(54.12 seconds). These commands used the existing `.venv`, disposable test repositories,
+and in-process MCP clients; no external support server was launched.
+
+The initial green implementation repeated report-pair admission: read both complete reports,
+reject unsupported measurement contracts, then apply the operation's scope policy. Leaving
+that rule twice invites one comparison mode to accept evidence the other rejects after a
+future contract change. Compare the incumbent duplicated sequence, one shared admission
+function, and a policy/strategy object. One function gathers the existing common rule;
+the strategy adds configuration and dispatch with no demonstrated axis of variation to own.
+Choose Extract Function while green: `_read_comparison_reports` now owns complete-report and
+measurement-contract admission for both operations. Each operation retains its explicit scope
+policy and error text. Both use the existing `_compare_target` and captured-evidence serializer.
+
+Replacement accounting: remove two copies of pair reading and contract checking, retain one
+authoritative implementation and each mode's scope check; add the named helper and its two
+calls. This consolidates a rule rather than introducing a comparison framework or a new type.
+Working remains protected by old and new public tests. Unique/Easy/Coherent improve because
+admission changes have one home; Clear improves by naming that rule. The helper adds a call
+boundary but no new coordination protocol. No material peer loss was identified; line counts
+alone do not establish the result.
+
+Test-refactor decision: parameterize existing analyzer and transport contract tests over the
+two operations, keeping strict-only scope assertions separate. This shares behavior expectations
+without testing private helper layout. Additional green guards cover independent list orders,
+zero/singleton/multiple matches, disjoint 16-target scopes, exact selector identity, immutable
+inputs, atomic rejection of unusable unmatched evidence, schema errors, and an actual extraction
+from committed to working-tree source. They are characterization, not additional red cycles.
+The extraction example deliberately leaves an unselected function unchanged in source: its
+`before_only` membership must not become a claim that code was removed.
+
+Scoped post-slice review covers both analyzers, the shared validators and evidence serializer,
+snapshot selection/capture siblings, the typed handler/catalog, and discovered direct callers.
+The strict tool still rejects unequal target sets. The new tool never gives an unmatched row a
+counterpart or delta; all rows pass complete-report validation before output. Source identity
+is retained rather than re-researched. No required follow-up was found within this admission.
+Cross-selector correspondence, partial reports, source authentication, and proof that selected
+code is absent remain outside it. This was the implementing agent's review, not an independent
+reviewer trial.
+
+Untracked-file disposition: none; all six changed paths were already tracked. Support-process
+cleanup and full-state checks precede staging. Final verification commands:
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-scope-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```

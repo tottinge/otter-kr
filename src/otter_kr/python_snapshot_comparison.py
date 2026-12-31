@@ -1,4 +1,4 @@
-"""Offline structural comparisons for a complete bounded scope of captured function targets."""
+"""Offline structural comparisons for complete bounded selections of captured function targets."""
 
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ def _read_report(report: dict, side: str) -> _CompleteReport:
         ) from error
 
 
-def compare_design_snapshots(before: dict, after: dict) -> dict[str, object]:
+def _read_comparison_reports(before: dict, after: dict) -> tuple[_CompleteReport, _CompleteReport]:
     left = _read_report(before, "before")
     right = _read_report(after, "after")
     if (
@@ -211,6 +211,11 @@ def compare_design_snapshots(before: dict, after: dict) -> dict[str, object]:
         raise SnapshotComparisonError(
             "incompatible_contract", "Both reports must use the supported measurement contract."
         )
+    return left, right
+
+
+def compare_design_snapshots(before: dict, after: dict) -> dict[str, object]:
+    left, right = _read_comparison_reports(before, after)
     old_scope, new_scope = left.by_target, right.by_target
     if (
         old_scope.keys() != new_scope.keys()
@@ -228,6 +233,43 @@ def compare_design_snapshots(before: dict, after: dict) -> dict[str, object]:
         },
         "comparisons": [
             _compare_target(first, new_scope[target]) for target, first in old_scope.items()
+        ],
+    }
+
+
+def compare_design_scopes(before: dict, after: dict) -> dict[str, object]:
+    left, right = _read_comparison_reports(before, after)
+    if left.query.repository_root != right.query.repository_root:
+        raise SnapshotComparisonError("incompatible_scope", "Repository identity must match.")
+    old_scope, new_scope = left.by_target, right.by_target
+    return {
+        "language": "python",
+        "measurement_contract_version": FUNCTION_PROFILE_CONTRACT_VERSION,
+        "scope": {
+            "repository_root": left.query.repository_root,
+            "before_targets": [target.model_dump(mode="json") for target in left.query.targets],
+            "after_targets": [target.model_dump(mode="json") for target in right.query.targets],
+        },
+        "comparisons": [
+            _compare_target(first, new_scope[target])
+            for target, first in old_scope.items()
+            if target in new_scope
+        ],
+        "before_only": [
+            {"target": row.target.model_dump(mode="json"), **row.evidence()}
+            for target, row in old_scope.items()
+            if target not in new_scope
+        ],
+        "after_only": [
+            {"target": row.target.model_dump(mode="json"), **row.evidence()}
+            for target, row in new_scope.items()
+            if target not in old_scope
+        ],
+        "limitations": [
+            "selection_differences_do_not_establish_code_addition_or_removal",
+            "exact_target_matches_do_not_establish_semantic_identity",
+            "no_unmatched_deltas_or_aggregate_complexity",
+            "supplied_reports_not_authenticated",
         ],
     }
 

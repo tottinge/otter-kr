@@ -48,7 +48,11 @@ revision once for the entire scope. `python_compare_design_snapshots` now compar
 batches of 1–16 distinct targets with matching repository/target-set identity and supported measurement
 contracts, preserving source provenance and reporting individual structural count deltas offline.
 Targets match by exact identity, with results in baseline order. Incomplete or inconsistent scopes
-reject as a whole; partial evidence comparisons remain a later admission to select.
+reject as a whole. `python_compare_design_scopes` separately admits different complete selections:
+exact matches retain individual deltas, while targets selected only on one side retain that
+side's counts and provenance without a counterpart or delta. Selection differences do not prove
+code addition/removal, rename identity, or overall complexity reduction. Partial/incomplete report
+comparisons and explicit cross-selector correspondence remain later admissions to select.
 
 The remaining choices in the table are not a newly prioritized delivery order.
 KR-050–054 are complete. KR-055 is one continuing evidence area, not the entire remaining backlog.
