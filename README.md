@@ -308,6 +308,19 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   return annotations and clipped site counts do not change it. All five profile/snapshot
   consumers preserve these sites, including historical captures; measurement contract `1`
   and existing body/measurement semantics are unchanged.
+  The additive `assignment_sites` stream preserves ordinary `=` assignment statements from
+  the lexical body. Each site has its statement span, a normalized right-hand `value`, and
+  `targets` containing `target_count`, `truncated`, and expression `items`. Retain up to 16
+  source-ordered statements and 16 top-level targets per statement, with independent bounds;
+  each target/value expression uses the existing 256-character bound and truncation flag.
+  Chained targets stay in written order. Tuple/list unpacking remains one target expression;
+  its components are not inferred bindings. Attribute and subscript targets remain syntax.
+  Annotated assignments, augmented assignments, and walrus expressions are not separate sites
+  in this admission. Nested definitions and lambda bodies are excluded; their whole expressions
+  can still appear as assignment values. Conditional and unreachable ordinary statements remain
+  lexical observations. No dataflow, resolved producer, object identity, evaluation order,
+  reachability, or runtime mutation effect is inferred. All five profile/snapshot consumers
+  preserve the stream, including historical captures, without changing existing measurements.
 - A batch accepts 1–16 targets, parses each selected file once, and returns one profile per
   target in request order. Check each profile's `match_status` for missing, ambiguous,
   or unavailable definitions.

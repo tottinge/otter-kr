@@ -8,6 +8,188 @@ def evidence(body: str) -> dict[str, object]:
     return profile_python_source(PythonSource("sample.py", body.encode()), "sample")
 
 
+def test_assignment_site_preserves_written_target_and_producer_expression():
+    profile = evidence("def sample():\n    result = build()\n")
+
+    assert profile["assignment_sites"] == {
+        "site_count": 1,
+        "truncated": False,
+        "sites": [
+            {
+                "line": 2,
+                "column": 4,
+                "end_line": 2,
+                "end_column": 20,
+                "targets": {
+                    "target_count": 1,
+                    "truncated": False,
+                    "items": [{"expression": "result", "expression_truncated": False}],
+                },
+                "value": {"expression": "build()", "expression_truncated": False},
+            }
+        ],
+    }
+    assert profile["call_sites"]["sites"][0]["callee"]["expression"] == "build"
+
+
+@pytest.mark.parametrize("count", [0, 1, 16, 17])
+def test_assignment_site_bounds_preserve_total_and_source_order(count):
+    body = "".join(f"    item_{index} = source_{index}\n" for index in range(count)) or "    pass\n"
+
+    stream = evidence("def sample():\n" + body)["assignment_sites"]
+
+    assert stream["site_count"] == count
+    assert stream["truncated"] is (count > 16)
+    assert [site["line"] for site in stream["sites"]] == list(range(2, min(count, 16) + 2))
+    assert [site["value"]["expression"] for site in stream["sites"]] == [
+        f"source_{index}" for index in range(min(count, 16))
+    ]
+
+
+@pytest.mark.parametrize("count", [1, 16, 17])
+def test_chained_target_bounds_are_independent_of_assignment_site_bounds(count):
+    targets = " = ".join(f"target_{index}" for index in range(count))
+
+    stream = evidence(f"def sample():\n    {targets} = source\n")["assignment_sites"]
+
+    assert stream["site_count"] == 1
+    assert stream["truncated"] is False
+    assert stream["sites"][0]["targets"] == {
+        "target_count": count,
+        "truncated": count > 16,
+        "items": [
+            {"expression": f"target_{index}", "expression_truncated": False}
+            for index in range(min(count, 16))
+        ],
+    }
+    assert stream["sites"][0]["value"] == {"expression": "source", "expression_truncated": False}
+
+
+@pytest.mark.parametrize(
+    "written,normalized",
+    [
+        ("holder.field", "holder.field"),
+        ("rows[index]", "rows[index]"),
+        ("left, right", "(left, right)"),
+        ("left, *rest", "(left, *rest)"),
+        ("[left, *rest]", "[left, *rest]"),
+    ],
+)
+def test_assignment_targets_preserve_syntax_without_resolving_component_bindings(
+    written, normalized
+):
+    stream = evidence(f"def sample():\n    {written} = source\n")["assignment_sites"]
+
+    assert stream["sites"][0]["targets"] == {
+        "target_count": 1,
+        "truncated": False,
+        "items": [{"expression": normalized, "expression_truncated": False}],
+    }
+
+
+@pytest.mark.parametrize("length,truncated", [(256, False), (257, True)])
+@pytest.mark.parametrize("place", ["target", "value"])
+def test_assignment_expression_limits_are_independent_of_site_and_target_limits(
+    length, truncated, place
+):
+    target = "x" * length if place == "target" else "result"
+    value = "x" * length if place == "value" else "source"
+
+    stream = evidence(f"def sample():\n    {target} = {value}\n")["assignment_sites"]
+
+    assert stream["truncated"] is False
+    site = stream["sites"][0]
+    assert site["targets"]["truncated"] is False
+    expression = site["targets"]["items"][0] if place == "target" else site["value"]
+    assert expression == {"expression": "x" * 256, "expression_truncated": truncated}
+
+
+def test_assignment_statement_span_preserves_multiline_source_location():
+    stream = evidence(
+        "def sample(value):\n"
+        "    first = second = (\n"
+        "        producer(\n"
+        "            value,\n"
+        "        )\n"
+        "    )\n"
+    )["assignment_sites"]
+
+    assert stream["sites"] == [
+        {
+            "line": 2,
+            "column": 4,
+            "end_line": 6,
+            "end_column": 5,
+            "targets": {
+                "target_count": 2,
+                "truncated": False,
+                "items": [
+                    {"expression": "first", "expression_truncated": False},
+                    {"expression": "second", "expression_truncated": False},
+                ],
+            },
+            "value": {"expression": "producer(value)", "expression_truncated": False},
+        }
+    ]
+
+
+def test_assignment_stream_excludes_nested_scopes_and_other_assignment_forms():
+    profile = evidence(
+        "@decorate((header := 1))\n"
+        "def sample(value=(default := 1)):\n"
+        "    typed: Token = make()\n"
+        "    value += 1\n"
+        "    if (bound := fetch()): pass\n"
+        "    def nested(): hidden = 1\n"
+        "    async def later(): hidden = 1\n"
+        "    class Nested: hidden = 1\n"
+    )
+
+    assert profile["assignment_sites"] == {"site_count": 0, "truncated": False, "sites": []}
+    assert [site["callee"]["expression"] for site in profile["call_sites"]["sites"]] == [
+        "make",
+        "fetch",
+    ]
+
+
+def test_assignment_stream_retains_conditional_and_unreachable_syntax_in_source_order():
+    stream = evidence(
+        "def sample(flag):\n"
+        "    if flag:\n"
+        "        conditional = 1\n"
+        "    normal = 2\n"
+        "    return normal\n"
+        "    unreachable = 3\n"
+    )["assignment_sites"]
+
+    assert [site["targets"]["items"][0]["expression"] for site in stream["sites"]] == [
+        "conditional",
+        "normal",
+        "unreachable",
+    ]
+    assert [site["line"] for site in stream["sites"]] == [3, 4, 6]
+
+
+def test_assignment_value_can_preserve_a_lambda_without_collecting_its_body_calls():
+    profile = evidence("def sample():\n    callback = lambda: hidden()\n")
+
+    assert profile["assignment_sites"]["sites"][0]["value"] == {
+        "expression": "lambda: hidden()",
+        "expression_truncated": False,
+    }
+    assert profile["call_sites"] == {"site_count": 0, "truncated": False, "sites": []}
+    assert "diagnostic" in profile["structural_complexity"]["operations"]
+
+
+def test_async_assignment_reports_await_syntax_without_inferring_the_result():
+    stream = evidence("async def sample():\n    result = await fetch()\n")["assignment_sites"]
+
+    assert stream["sites"][0]["value"] == {
+        "expression": "await fetch()",
+        "expression_truncated": False,
+    }
+
+
 def test_annotation_sites_preserve_parameter_kinds_names_and_return_syntax():
     profile = evidence(
         "def sample(\n"

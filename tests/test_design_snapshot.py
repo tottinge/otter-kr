@@ -70,6 +70,35 @@ def test_committed_annotation_sites_use_captured_bytes_instead_of_local_declarat
     ]
 
 
+def test_committed_assignment_sites_use_captured_targets_and_values(tmp_path):
+    write_python(tmp_path, "service.py", "def sample():\n    old = old_target()\n")
+    git_repository(tmp_path, "service.py")
+    baseline = git_commit(tmp_path, "Capture original assignment")
+    write_python(tmp_path, "service.py", "def sample():\n    new = new_target()\n")
+
+    report = snapshot(
+        {
+            "repository_root": str(tmp_path),
+            "path": "service.py",
+            "qualified_name": "sample",
+            "revision": "HEAD",
+        }
+    )
+
+    assert report["status"] == "ok", report
+    assert report["data"]["source"]["commit_sha"] == baseline
+    assert report["data"]["measurement_contract_version"] == "1"
+    stream = report["data"]["profile"]["assignment_sites"]
+    assert stream["site_count"] == 1
+    assert stream["sites"][0]["targets"]["items"] == [
+        {"expression": "old", "expression_truncated": False}
+    ]
+    assert stream["sites"][0]["value"] == {
+        "expression": "old_target()",
+        "expression_truncated": False,
+    }
+
+
 def test_working_tree_snapshot_identifies_the_measured_source(tmp_path: Path) -> None:
     write_python(tmp_path, "pricing.py", "def price(amount: int):\n    return amount\n")
     git_repository(tmp_path, "pricing.py")

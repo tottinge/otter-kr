@@ -17,9 +17,8 @@ def invoke(tool, arguments):
     return asyncio.run(call()).data
 
 
-@pytest.mark.parametrize(
-    "tool,selector,profile_path",
-    [
+@pytest.fixture(
+    params=[
         ("python_function_profile", {"qualified_name": "Service.run"}, ()),
         (
             "python_function_profiles",
@@ -35,26 +34,30 @@ def invoke(tool, arguments):
         ),
     ],
 )
-def test_profile_consumers_preserve_signature_and_body_evidence(
-    tmp_path, tool, selector, profile_path
-):
-    write_python(
-        tmp_path,
-        "service.py",
+def profile_consumer(request, tmp_path):
+    tool, selector, profile_path = request.param
+
+    def capture(source):
+        write_python(tmp_path, "service.py", source)
+        git_repository(tmp_path, "service.py")
+        query = {"repository_root": str(tmp_path), **selector}
+        if "targets" not in selector:
+            query["path"] = "service.py"
+        response = invoke(tool, query)
+        assert response["status"] == "ok", response
+        profile = response["data"]
+        for field in profile_path:
+            profile = profile[field]
+        return profile
+
+    return capture
+
+
+def test_profile_consumers_preserve_signature_and_body_evidence(profile_consumer):
+    profile = profile_consumer(
         "class Service:\n    def run(self, value: Token) -> Result:\n"
-        "        return self.client.send(value)\n",
+        "        return self.client.send(value)\n"
     )
-    git_repository(tmp_path, "service.py")
-    query = {"repository_root": str(tmp_path), **selector}
-    if "targets" not in selector:
-        query["path"] = "service.py"
-
-    response = invoke(tool, query)
-
-    assert response["status"] == "ok"
-    profile = response["data"]
-    for field in profile_path:
-        profile = profile[field]
     assert profile["call_sites"]["site_count"] == 1
     assert profile["call_sites"]["sites"][0]["callee"] == {
         "expression": "self.client.send",
@@ -85,6 +88,25 @@ def test_profile_consumers_preserve_signature_and_body_evidence(
         ("parameter", "Token"),
         ("return", "Result"),
     ]
+
+
+def test_profile_consumers_preserve_assignment_evidence(profile_consumer):
+    profile = profile_consumer(
+        "class Service:\n    def run(self, value):\n"
+        "        result = self.client.send(value)\n"
+        "        return result\n"
+    )
+
+    assert profile["assignment_sites"]["site_count"] == 1
+    site = profile["assignment_sites"]["sites"][0]
+    assert site["targets"] == {
+        "target_count": 1,
+        "truncated": False,
+        "items": [{"expression": "result", "expression_truncated": False}],
+    }
+    assert site["value"] == {"expression": "self.client.send(value)", "expression_truncated": False}
+    assert profile["call_sites"]["site_count"] == 1
+    assert profile["return_sites"]["sites"][0]["value"]["expression"] == "result"
 
 
 def test_function_profile_schema_retains_three_required_strings():

@@ -32,6 +32,8 @@ _COMPREHENSION_SITE_LIMIT = 16
 _CALL_SITE_LIMIT = 16
 _RETURN_SITE_LIMIT = 16
 _ANNOTATION_SITE_LIMIT = 16
+_ASSIGNMENT_SITE_LIMIT = 16
+_ASSIGNMENT_TARGET_LIMIT = 16
 _CALL_ARGUMENT_LIMIT = 16
 _EXPRESSION_CHARACTER_LIMIT = 256
 
@@ -138,6 +140,7 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
     comprehensions: list[ast.expr] = []
     calls: list[ast.Call] = []
     returns: list[ast.Return] = []
+    assignments: list[ast.Assign] = []
     for statement in node.body:
         for candidate, parent in _body_nodes(statement, node):
             if isinstance(candidate, ast.If):
@@ -156,6 +159,8 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
                 calls.append(candidate)
             elif isinstance(candidate, ast.Return):
                 returns.append(candidate)
+            elif isinstance(candidate, ast.Assign):
+                assignments.append(candidate)
     return {
         "if_guards": _bounded_decision_sites(guards),
         "comparisons": _bounded_decision_sites(comparisons, include_operators=True),
@@ -163,6 +168,7 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
         "comprehensions": _bounded_comprehension_sites(comprehensions),
         "call_sites": _bounded_call_sites(calls),
         "return_sites": _bounded_return_sites(returns),
+        "assignment_sites": _bounded_assignment_sites(assignments),
     }
 
 
@@ -251,6 +257,29 @@ def _bounded_call_sites(calls: list[ast.Call]) -> dict[str, object]:
             }
         )
     return {"site_count": len(calls), "truncated": len(calls) > _CALL_SITE_LIMIT, "sites": sites}
+
+
+def _bounded_assignment_sites(assignments: list[ast.Assign]) -> dict[str, object]:
+    assignments.sort(key=lambda statement: (statement.lineno, statement.col_offset))
+    return {
+        "site_count": len(assignments),
+        "truncated": len(assignments) > _ASSIGNMENT_SITE_LIMIT,
+        "sites": [
+            {
+                **_source_span(statement),
+                "targets": {
+                    "target_count": len(statement.targets),
+                    "truncated": len(statement.targets) > _ASSIGNMENT_TARGET_LIMIT,
+                    "items": [
+                        _expression_evidence(target)
+                        for target in statement.targets[:_ASSIGNMENT_TARGET_LIMIT]
+                    ],
+                },
+                "value": _expression_evidence(statement.value),
+            }
+            for statement in assignments[:_ASSIGNMENT_SITE_LIMIT]
+        ],
+    }
 
 
 def _bounded_return_sites(returns: list[ast.Return]) -> dict[str, object]:

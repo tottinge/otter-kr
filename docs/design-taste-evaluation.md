@@ -937,3 +937,96 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 10: preserve ordinary assignment syntax
+
+### Preflight and test list
+
+Resume from clean `0f87fbb`, after the independently completed remnant cleanup. That commit
+does not change profile collectors or their successful-result contracts. The integrated
+baseline passes all 1,580 tests (64.48 seconds), including 117 focused evidence/profile/snapshot
+checks. No support server is running or started. The typed file review packet returned
+`Transport closed`; use bounded source, caller, test, and sibling-skill inspection for this gap.
+
+Representation-refactor-review asks reviewers to trace producer distinctions into consumers,
+and its modularity guidance asks about caller preparation and repeated reconstruction. Existing
+calls and returns describe expressions, but profiles omit the written assignment connecting
+a result to its local target. Smallest admission: source-ordered `assignment_sites` for ordinary
+`ast.Assign` statements in the selected function's lexical body. Retain the statement span,
+normalized right-hand `value`, and the written top-level `targets`. Each target/value uses the
+existing 256-character expression bound. Retain at most 16 assignment sites and 16 top-level
+targets per retained site, with independent total/truncation metadata. Tuple/list unpacking is
+one target expression, not a set of inferred component bindings. Chained targets retain their
+written order. Nothing claims execution order, object identity, value propagation, reachability,
+mutation effects, or a resolved producer/consumer relationship.
+
+Keep the existing lexical walker and its nested-definition/lambda exclusions. Annotated,
+augmented, and named-expression assignments are outside this admission; their expressions can
+still appear in existing body streams. No assignments are inferred from annotations or imports.
+Unreachable and conditional ordinary assignments remain syntax. All five profile/snapshot
+consumers should receive the new stream from the shared producer; historical evidence must
+come from captured bytes. Existing measurements and stream meanings remain unchanged.
+
+Direct composition: `_function_evidence` is called by `_profile_matches`; exact/batch current
+and captured-source functions and class method profiles use that shared producer. Source capture,
+name selection, and transport schemas need no change. Inspect those callers and their existing
+contract tests before editing. All planned paths are already tracked; no untracked dispositions.
+
+Beck test list: one result assignment; empty/0/1/16/17 sites; chained/attribute/subscript/unpacking
+targets; 1/16/17 target bounds; independently clipped target/value expressions; multiline source
+spans; nested/signature/other-assignment exclusions; lexical source order and unsupported-measure
+diagnostics; five public consumers and committed capture. No preparatory tidy is required.
+
+### Red, green, and representation review
+
+The focused assignment test failed against unchanged production with `KeyError:
+'assignment_sites'` (1 failed). The minimal implementation adds ordinary assignments to the
+existing body walk, one bounded formatter, and two independent limits. It uses existing source
+span and expression normalization; no transport/capture change is necessary. All 118 focused
+checks passed, followed by the complete 1,581-test suite (62.47 seconds). The additional 27
+examples are green characterization, not additional claimed TDD red cycles. All 145 focused
+checks then pass (3.81 seconds).
+
+The green representation comparison considers the existing stream-specific collectors, a
+generic evidence registry with callbacks, and a separate assignment/dataflow model. Preserve
+the explicit stream owner: a registry would add configuration/dispatch around distinct payloads
+and selection rules; a dataflow model would exceed the admitted observations. No new class is
+justified for a transient AST-to-evidence projection. Share the existing lexical walker and
+source/expression formatting. This makes construction/preparation syntax inspectable while
+keeping semantic relationship judgment with the consumer.
+
+Replacement accounting: add one AST-kind collection case, one bounded projection, and a new
+evidence field. Retain the single body traversal, nested-scope policy, measurements, source
+capture, target selection, and five consumer paths. No old responsibility is removed by this
+feature, so no overall Simple gain is claimed. Shared formatting/traversal protects Unique and
+Coherent; explicit target/value roles improve the usable representation (Developed/Clear).
+The genuine addition is the observation and its bounded output, not a new inference engine.
+
+Test refactor while green: gather the five-consumer request/path selection and incidental
+repository setup in one parameterized fixture. Keep the existing signature/call/return examples
+and every behavioral expectation; add a separate assignment example using that same fixture.
+Independent hand-worked targets, normalized expressions, spans, bounds, and captured historical
+values remain in tests. Tests do not inspect the collector's lists or helper identities.
+
+A read-only in-process MCP demonstration on `FunctionCollector._visit_function` reports three
+assignment sites: `qualname`, `kind`, and `definition`, with their right-hand expressions and
+source spans, without clipping. Those observations make preparation before `CollectedFunction`
+construction visible; they do not prove a semantic producer/consumer relationship. No external
+support process was needed.
+
+Scoped post-slice review covers ordinary/chained/unpacking/attribute/subscript assignments,
+lexical exclusions, each independent bound, sibling call/return/annotation streams, structural
+diagnostics, all five profile consumers, and historical byte capture. No required follow-up was
+found within this admission. Other assignment forms, component bindings, cross-statement flow,
+aliases, mutation semantics, and runtime relationships remain unadmitted. This is the implementing
+agent's review, not an independent trial.
+
+Untracked-file dispositions: none; all seven changed paths were already tracked. No support
+server was started. Final full-state verification commands (results accompany staged review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-assignment-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```
