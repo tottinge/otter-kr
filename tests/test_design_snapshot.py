@@ -16,6 +16,30 @@ def snapshot(query: dict) -> dict:
     return asyncio.run(invoke())
 
 
+def test_committed_call_sites_use_the_captured_revision(tmp_path: Path) -> None:
+    write_python(tmp_path, "service.py", "def sample(): return old_target()\n")
+    git_repository(tmp_path, "service.py")
+    baseline = git_commit(tmp_path, "baseline")
+    write_python(tmp_path, "service.py", "def sample(): return new_target()\n")
+
+    report = snapshot(
+        {
+            "repository_root": str(tmp_path),
+            "path": "service.py",
+            "qualified_name": "sample",
+            "revision": "HEAD",
+        }
+    )
+
+    assert report["status"] == "ok"
+    assert report["data"]["source"]["commit_sha"] == baseline
+    assert report["data"]["measurement_contract_version"] == "1"
+    assert report["data"]["profile"]["call_sites"]["sites"][0]["callee"] == {
+        "expression": "old_target",
+        "expression_truncated": False,
+    }
+
+
 def test_working_tree_snapshot_identifies_the_measured_source(tmp_path: Path) -> None:
     write_python(tmp_path, "pricing.py", "def price(amount: int):\n    return amount\n")
     git_repository(tmp_path, "pricing.py")

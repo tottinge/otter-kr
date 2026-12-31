@@ -225,6 +225,18 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   generators and filters, and flags for conditional results and nested comprehensions.
   These observations describe the comprehension's internal structure alongside the
   enclosing operation and path counts.
+  The additive `call_sites` stream reports each lexical call's source span, normalized callee
+  expression, and supplied argument forms (`positional`, `starred`, `keyword`, `keyword_unpack`).
+  Named keywords retain their names. Calls and arguments are listed by source position; this
+  is not execution order or argument-to-parameter binding. Calls sharing a start position
+  retain outer-before-inner traversal order. Calls in comprehensions are included as syntax;
+  nested definitions and lambda bodies, decorators, defaults, and annotations are excluded.
+  The stream retains at most 16 calls and 16 supplied arguments per call, with total counts
+  and independent truncation flags. Normalized callee and argument expressions retain up to
+  256 characters with `expression_truncated`; truncation may leave an incomplete expression.
+  Expressions are normalized syntax, not original source text, and do not resolve target
+  definitions, receiver types, or runtime dispatch. Function batches, class method profiles,
+  and design snapshots include the same stream. Structural measurement contract `1` is unchanged.
 - A batch accepts 1–16 targets, parses each selected file once, and returns one profile per
   target in request order. Check each profile's `match_status` for missing, ambiguous,
   or unavailable definitions.

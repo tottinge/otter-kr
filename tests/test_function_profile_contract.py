@@ -6,6 +6,7 @@ import pytest
 from fastmcp import Client
 
 from otter_kr.server import create_server
+from tests.support import git_repository, write_python
 
 
 def invoke(tool, arguments):
@@ -14,6 +15,53 @@ def invoke(tool, arguments):
             return await client.call_tool(tool, arguments)
 
     return asyncio.run(call()).data
+
+
+@pytest.mark.parametrize(
+    "tool,selector,profile_path",
+    [
+        ("python_function_profile", {"qualified_name": "Service.run"}, ()),
+        (
+            "python_function_profiles",
+            {"targets": [{"path": "service.py", "qualified_name": "Service.run"}]},
+            ("profiles", 0),
+        ),
+        ("python_class_profile", {"qualified_name": "Service"}, ("methods", 0)),
+        ("python_design_snapshot", {"qualified_name": "Service.run"}, ("profile",)),
+        (
+            "python_design_snapshots",
+            {"targets": [{"path": "service.py", "qualified_name": "Service.run"}]},
+            ("snapshots", 0, "profile"),
+        ),
+    ],
+)
+def test_profile_consumers_preserve_call_site_evidence(tmp_path, tool, selector, profile_path):
+    write_python(
+        tmp_path,
+        "service.py",
+        "class Service:\n    def run(self, value):\n        return self.client.send(value)\n",
+    )
+    git_repository(tmp_path, "service.py")
+    query = {"repository_root": str(tmp_path), **selector}
+    if "targets" not in selector:
+        query["path"] = "service.py"
+
+    response = invoke(tool, query)
+
+    assert response["status"] == "ok"
+    profile = response["data"]
+    for field in profile_path:
+        profile = profile[field]
+    assert profile["call_sites"]["site_count"] == 1
+    assert profile["call_sites"]["sites"][0]["callee"] == {
+        "expression": "self.client.send",
+        "expression_truncated": False,
+    }
+    assert profile["call_sites"]["sites"][0]["arguments"]["items"] == [
+        {"kind": "positional", "expression": "value", "expression_truncated": False},
+    ]
+    assert profile["structural_complexity"]["operations"] == {"count": 3}
+    assert profile["structural_complexity"]["paths"] == {"count": 1}
 
 
 def test_function_profile_schema_retains_three_required_strings():

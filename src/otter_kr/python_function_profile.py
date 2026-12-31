@@ -28,6 +28,9 @@ FUNCTION_PROFILE_CONTRACT_VERSION = "1"
 _DECISION_SITE_LIMIT = 16
 _ATTRIBUTE_SITE_LIMIT = 16
 _COMPREHENSION_SITE_LIMIT = 16
+_CALL_SITE_LIMIT = 16
+_CALL_ARGUMENT_LIMIT = 16
+_EXPRESSION_CHARACTER_LIMIT = 256
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +140,7 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
     comparisons: list[ast.expr] = []
     accesses: list[tuple[int, int, str, list[str]]] = []
     comprehensions: list[ast.expr] = []
+    calls: list[ast.Call] = []
     for statement in node.body:
         for candidate, parent in _body_nodes(statement, node):
             if isinstance(candidate, ast.If):
@@ -151,12 +155,62 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
                     )
             elif isinstance(candidate, COMPREHENSION_NODES):
                 comprehensions.append(candidate)
+            elif isinstance(candidate, ast.Call):
+                calls.append(candidate)
     return {
         "if_guards": _bounded_decision_sites(guards),
         "comparisons": _bounded_decision_sites(comparisons, include_operators=True),
         "attribute_accesses": _bounded_attribute_sites(accesses),
         "comprehensions": _bounded_comprehension_sites(comprehensions),
+        "call_sites": _bounded_call_sites(calls),
     }
+
+
+def _expression_evidence(expression: ast.expr) -> dict[str, object]:
+    text = ast.unparse(expression)
+    return {
+        "expression": text[:_EXPRESSION_CHARACTER_LIMIT],
+        "expression_truncated": len(text) > _EXPRESSION_CHARACTER_LIMIT,
+    }
+
+
+def _call_argument(argument: ast.expr | ast.keyword) -> dict[str, object]:
+    if isinstance(argument, ast.keyword):
+        kind = "keyword" if argument.arg is not None else "keyword_unpack"
+        result = {"kind": kind, **_expression_evidence(argument.value)}
+        if argument.arg is not None:
+            result["name"] = argument.arg
+        return result
+    if isinstance(argument, ast.Starred):
+        return {"kind": "starred", **_expression_evidence(argument.value)}
+    return {"kind": "positional", **_expression_evidence(argument)}
+
+
+def _bounded_call_sites(calls: list[ast.Call]) -> dict[str, object]:
+    calls.sort(key=lambda call: (call.lineno, call.col_offset))
+    sites = []
+    for call in calls[:_CALL_SITE_LIMIT]:
+        arguments = sorted(
+            [*call.args, *call.keywords],
+            key=lambda argument: (argument.lineno, argument.col_offset),
+        )
+        sites.append(
+            {
+                "line": call.lineno,
+                "column": call.col_offset,
+                "end_line": call.end_lineno,
+                "end_column": call.end_col_offset,
+                "callee": _expression_evidence(call.func),
+                "arguments": {
+                    "argument_count": len(arguments),
+                    "truncated": len(arguments) > _CALL_ARGUMENT_LIMIT,
+                    "items": [
+                        _call_argument(argument) for argument in arguments[:_CALL_ARGUMENT_LIMIT]
+                    ],
+                },
+            }
+        )
+    return {"site_count": len(calls), "truncated": len(calls) > _CALL_SITE_LIMIT, "sites": sites}
 
 
 def _bounded_decision_sites(

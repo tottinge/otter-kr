@@ -258,3 +258,96 @@ Untracked-file dispositions: **add** `docs/design-taste-evaluation.md` (already 
 this session began). All other changed paths are existing tracked files. No new non-ignored
 paths were created in the original checkout. The combined batch remains uncommitted pending
 complete-state verification and human review under `atomic-commit`.
+
+## Slice 3 preflight: exact-function call-site observations
+
+Slice 1 and slice 2 were committed together as `e3fcfbd` after human review. The exact
+approved state passed 1,369 tests, Ruff lint/format, and whitespace checks; the post-commit
+workspace is clean. No support server is running or will be started for this slice.
+
+Scope: additive call-site evidence in `python_function_profile.py`, focused behavior and
+existing MCP consumer tests, public documentation, and this record. The smallest behavior
+is locating the calls written in one selected function, with callee and supplied argument
+expressions. This is a prerequisite observation for caller and replacement accounting;
+definition binding, receiver types, dispatch, argument-to-parameter binding, execution order,
+and interprocedural dataflow remain outside this admission.
+
+Direct consumers of the shared profile assembly: exact/batch function profiling, class
+method profiles, and exact/batch design snapshots. Snapshot comparison consumes the three
+existing structural counts, not a call graph. Existing source selection, match status,
+diagnostics, source identity, and numerical measurements must remain unchanged. The new
+stream uses the existing lexical body walker, excluding nested definitions and lambda bodies.
+Call sites inside comprehensions remain lexical syntax observations rather than runtime counts.
+
+Test list (select one behavior at a time):
+
+1. A method call has its source span, normalized callee expression, and explicit positional,
+   starred, keyword, and keyword-unpack argument forms.
+2. Empty functions, nested definitions, and lambda bodies do not invent caller relationships.
+3. Multiple and nested calls have stable source ordering and an independently bounded site list.
+4. Argument lists and normalized expressions are bounded, with explicit counts/truncation.
+5. Exact/batch/class/snapshot consumers retain this additive stream and existing measurements.
+
+Tidy First decision: After. Extend the existing shared body walk and report composition.
+Keep the profile as evidence about the selected definition, not an inferred caller graph.
+Review small expression/argument helpers while green; introduce no resolver or pattern framework.
+Normalized expressions describe syntax, not guaranteed target identity or preserved source text.
+Adding observations does not change the structural counting contract (version 1).
+
+### First red
+
+`test_call_site_preserves_callee_and_supplied_argument_forms` failed against unchanged
+production because the successful profile had no `call_sites` observation. The example
+requires the source span and the four supplied argument forms without claiming formal
+parameter binding. Command:
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-calls-red tests/test_function_profile_evidence.py::test_call_site_preserves_callee_and_supplied_argument_forms
+```
+
+### First green and bounded-output red
+
+The first call/argument observation passed all 13 focused evidence tests and the complete
+1,370-test suite (51.63 seconds). The intermediate report has not yet admitted output bounds.
+The next focused test supplies 17 call sites with 17 arguments each and 257-character
+callee/argument expressions. It failed because truncation was reported false. The desired
+limits are 16 sites, 16 supplied arguments per site, and 256 characters per normalized
+expression, retaining original counts and explicit truncation flags.
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-calls-first-green
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-calls-bounds-red tests/test_function_profile_evidence.py::test_call_evidence_reports_site_argument_and_expression_truncation
+```
+
+### Bounded green and refactor review
+
+The bounded-output change passed all 14 focused evidence tests and the complete 1,371-test
+suite (51.42 seconds). Counts describe the complete lexical stream even when the displayed
+sites or arguments are limited. Expression truncation is explicit and is not a valid-source
+guarantee. Supplied keyword names remain source identifiers; the limits above are not a
+whole-report serialized-byte budget.
+
+Green refactor: use the symbol-aware rename to name the helper `_bounded_call_sites`,
+matching sibling stream composers. Keep one expression-normalization/bounding helper and
+one supplied-argument classifier rather than duplicating their rules at call sites. No new
+class, resolver, or framework is justified. The real cost is an additional evidence stream,
+three small helpers, and bounded output; it removes manual reconstruction of the callee and
+supplied argument forms when comparing selected owners. This supports Clear, Unique, and
+Coherent without claiming that the target repository became structurally simpler.
+
+Test refactor decision: retain independent literal expectations for the original example,
+then add green characterization for empty/exact/over-limit lists, nested and dynamic calls,
+async/comprehension syntax, signature and nested-scope exclusions, and source-order arguments.
+Public contract examples exercise all five consuming MCP tools; a committed-snapshot example
+checks that the new evidence belongs to the captured historical bytes. These strengthening
+examples are not claimed as separate red/green cycles. No existing expectation is weakened.
+
+Scoped post-slice review covers the collector and sibling stream composers, lexical body walk,
+all profile/snapshot entry points, class method profiles, and snapshot comparison. Existing
+source selection, diagnostics, identity, and structural counters remain in their current owners;
+comparison continues to use structural counts and does not treat callee text as target identity.
+The observation cannot establish an incoming caller set. No required follow-up was found
+inside this admission; binding-aware caller association remains separate evidence work.
+
+Untracked-file disposition: no new non-ignored paths are needed. All changes are to existing
+tracked files. Final full-suite and scan results will accompany the complete-state review.
