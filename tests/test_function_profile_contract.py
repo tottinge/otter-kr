@@ -35,11 +35,14 @@ def invoke(tool, arguments):
         ),
     ],
 )
-def test_profile_consumers_preserve_call_and_return_sites(tmp_path, tool, selector, profile_path):
+def test_profile_consumers_preserve_signature_and_body_evidence(
+    tmp_path, tool, selector, profile_path
+):
     write_python(
         tmp_path,
         "service.py",
-        "class Service:\n    def run(self, value):\n        return self.client.send(value)\n",
+        "class Service:\n    def run(self, value: Token) -> Result:\n"
+        "        return self.client.send(value)\n",
     )
     git_repository(tmp_path, "service.py")
     query = {"repository_root": str(tmp_path), **selector}
@@ -75,6 +78,13 @@ def test_profile_consumers_preserve_call_and_return_sites(tmp_path, tool, select
     }
     assert profile["structural_complexity"]["operations"] == {"count": 3}
     assert profile["structural_complexity"]["paths"] == {"count": 1}
+    assert profile["annotation_sites"]["site_count"] == 2
+    assert [
+        (site["kind"], site["expression"]) for site in profile["annotation_sites"]["sites"]
+    ] == [
+        ("parameter", "Token"),
+        ("return", "Result"),
+    ]
 
 
 def test_function_profile_schema_retains_three_required_strings():

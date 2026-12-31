@@ -292,6 +292,22 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   lexical observations: the stream does not determine reachability, actual outcomes, runtime
   result types, async/generator semantics, or guard paths. All five profile/snapshot consumers
   retain this evidence, including captured committed source. Existing measurements are unchanged.
+  The additive `annotation_sites` stream preserves the selected definition's explicit parameter
+  and return annotations in source order. Each row has an annotation-expression span, normalized
+  `expression`, and `expression_truncated`. Parameter rows have `kind = parameter`, `name`, and
+  `parameter_kind` (`positional_only`, `positional_or_keyword`, `var_positional`, `keyword_only`,
+  or `var_keyword`); return rows have `kind = return`. The combined stream retains at most
+  16 sites with a full total and truncation flag, independently of other streams; expression
+  text has the same 256-character bound. A return annotation can be omitted by that site limit.
+  Unannotated definitions have an empty list; unannotated parameters get no inferred row.
+  Explicit `self`/`cls` annotations are included. Local/nested annotations, type comments,
+  and type-parameter declarations are excluded, though uses of their names remain syntax.
+  Annotation expressions are never evaluated and names/aliases are not resolved. This does
+  not establish effective runtime types, checker results, decorator effects, or enforcement.
+  The existing density metric still uses its own parameter-only policy excluding `self`/`cls`;
+  return annotations and clipped site counts do not change it. All five profile/snapshot
+  consumers preserve these sites, including historical captures; measurement contract `1`
+  and existing body/measurement semantics are unchanged.
 - A batch accepts 1–16 targets, parses each selected file once, and returns one profile per
   target in request order. Check each profile's `match_status` for missing, ambiguous,
   or unavailable definitions.

@@ -44,6 +44,32 @@ def test_committed_call_and_return_sites_use_the_captured_revision(tmp_path: Pat
     }
 
 
+def test_committed_annotation_sites_use_captured_bytes_instead_of_local_declarations(tmp_path):
+    write_python(tmp_path, "service.py", "def sample(value: OldToken) -> OldResult: pass\n")
+    git_repository(tmp_path, "service.py")
+    baseline = git_commit(tmp_path, "Capture original annotations")
+    write_python(tmp_path, "service.py", "def sample(value: NewToken) -> NewResult: pass\n")
+
+    report = snapshot(
+        {
+            "repository_root": str(tmp_path),
+            "path": "service.py",
+            "qualified_name": "sample",
+            "revision": "HEAD",
+        }
+    )
+
+    assert report["status"] == "ok", report
+    assert report["data"]["source"]["commit_sha"] == baseline
+    assert report["data"]["measurement_contract_version"] == "1"
+    assert [
+        site["expression"] for site in report["data"]["profile"]["annotation_sites"]["sites"]
+    ] == [
+        "OldToken",
+        "OldResult",
+    ]
+
+
 def test_working_tree_snapshot_identifies_the_measured_source(tmp_path: Path) -> None:
     write_python(tmp_path, "pricing.py", "def price(amount: int):\n    return amount\n")
     git_repository(tmp_path, "pricing.py")

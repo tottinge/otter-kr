@@ -8,6 +8,194 @@ def evidence(body: str) -> dict[str, object]:
     return profile_python_source(PythonSource("sample.py", body.encode()), "sample")
 
 
+def test_annotation_sites_preserve_parameter_kinds_names_and_return_syntax():
+    profile = evidence(
+        "def sample(\n"
+        "    only: Token, /,\n"
+        "    value: Item,\n"
+        "    *items: Bundle,\n"
+        "    flag: bool,\n"
+        "    **options: Mapping,\n"
+        ") -> Result:\n"
+        "    pass\n"
+    )
+
+    expected_parameters = [
+        ("only", "positional_only", "Token", 2, 10, 15),
+        ("value", "positional_or_keyword", "Item", 3, 11, 15),
+        ("items", "var_positional", "Bundle", 4, 12, 18),
+        ("flag", "keyword_only", "bool", 5, 10, 14),
+        ("options", "var_keyword", "Mapping", 6, 15, 22),
+    ]
+    assert profile["annotation_sites"] == {
+        "site_count": 6,
+        "truncated": False,
+        "sites": [
+            *[
+                {
+                    "kind": "parameter",
+                    "name": name,
+                    "parameter_kind": kind,
+                    "line": line,
+                    "column": column,
+                    "end_line": line,
+                    "end_column": end_column,
+                    "expression": expression,
+                    "expression_truncated": False,
+                }
+                for name, kind, expression, line, column, end_column in expected_parameters
+            ],
+            {
+                "kind": "return",
+                "line": 7,
+                "column": 5,
+                "end_line": 7,
+                "end_column": 11,
+                "expression": "Result",
+                "expression_truncated": False,
+            },
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "count,returned", [(0, False), (1, False), (15, True), (16, False), (16, True), (17, False)]
+)
+def test_annotation_site_limit_preserves_total_source_order_and_density(count, returned):
+    parameters = ", ".join(f"p{index}: Token" for index in range(count))
+    result = " -> Result" if returned else ""
+
+    profile = evidence(f"def sample({parameters}){result}: pass\n")
+
+    stream = profile["annotation_sites"]
+    assert stream["site_count"] == count + int(returned)
+    assert stream["truncated"] is (count + int(returned) > 16)
+    assert [site["name"] for site in stream["sites"] if site["kind"] == "parameter"] == [
+        f"p{index}" for index in range(min(count, 16))
+    ]
+    assert [site["expression"] for site in stream["sites"]] == (
+        ["Token"] * min(count, 16) + (["Result"] if returned and count < 16 else [])
+    )
+    assert profile["primitive_density"] == {
+        "primitive_count": 0,
+        "specialized_count": count,
+        "total_count": count,
+        "primitive_ratio": 0.0 if count else None,
+    }
+
+
+@pytest.mark.parametrize("length,truncated", [(256, False), (257, True)])
+@pytest.mark.parametrize("place", ["parameter", "return"])
+def test_annotation_expression_text_has_an_independent_bound(length, truncated, place):
+    annotation = "X" * length
+    declaration = f"value: {annotation}" if place == "parameter" else ""
+    returned = f" -> {annotation}" if place == "return" else ""
+
+    stream = evidence(f"def sample({declaration}){returned}: pass\n")["annotation_sites"]
+
+    assert stream["site_count"] == 1
+    assert stream["truncated"] is False
+    assert stream["sites"][0]["expression"] == "X" * 256
+    assert stream["sites"][0]["expression_truncated"] is truncated
+
+
+def test_annotation_sites_preserve_multiline_spans_and_normalized_expressions():
+    stream = evidence(
+        "def sample(value: Mapping[\n    str,\n    Token,\n]) -> Result:\n    pass\n"
+    )["annotation_sites"]
+
+    assert stream["sites"] == [
+        {
+            "kind": "parameter",
+            "name": "value",
+            "parameter_kind": "positional_or_keyword",
+            "line": 1,
+            "column": 18,
+            "end_line": 4,
+            "end_column": 1,
+            "expression": "Mapping[str, Token]",
+            "expression_truncated": False,
+        },
+        {
+            "kind": "return",
+            "line": 4,
+            "column": 6,
+            "end_line": 4,
+            "end_column": 12,
+            "expression": "Result",
+            "expression_truncated": False,
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "annotation,normalized",
+    [
+        ('"Token"', "'Token'"),
+        ("int|None", "int | None"),
+        ("None", "None"),
+        ("typing.Optional[Alias]", "typing.Optional[Alias]"),
+    ],
+)
+def test_annotation_sites_preserve_syntax_without_resolving_types(annotation, normalized):
+    stream = evidence(f"def sample(value: {annotation}) -> {annotation}: pass\n")[
+        "annotation_sites"
+    ]
+
+    assert [site["expression"] for site in stream["sites"]] == [normalized, normalized]
+
+
+def test_async_receiver_and_return_annotations_do_not_change_parameter_density_policy():
+    profile = evidence(
+        "async def sample(self: Self, cls: type[Self], untyped=None) -> Result: pass\n"
+    )
+
+    assert [
+        (site["kind"], site.get("name"), site["expression"])
+        for site in profile["annotation_sites"]["sites"]
+    ] == [
+        ("parameter", "self", "Self"),
+        ("parameter", "cls", "type[Self]"),
+        ("return", None, "Result"),
+    ]
+    assert profile["primitive_density"]["total_count"] == 0
+
+
+def test_annotation_stream_excludes_local_nested_and_comment_declarations():
+    profile = evidence(
+        "def sample(value): # type: (Token) -> Result\n"
+        "    local: Local = value\n"
+        "    def nested(item: Hidden) -> Hidden: pass\n"
+        "    async def later(item: Hidden) -> Hidden: pass\n"
+        "    class Nested:\n"
+        "        field: Hidden\n"
+        "        def method(self: Hidden) -> Hidden: pass\n"
+    )
+
+    assert profile["annotation_sites"] == {"site_count": 0, "truncated": False, "sites": []}
+
+
+def test_annotation_stream_does_not_evaluate_expressions_or_add_signature_calls_to_body_evidence():
+    profile = evidence(
+        "raise AssertionError('target source must not execute')\n"
+        "def sample(value: fail()) -> fail(): pass\n"
+    )
+
+    assert [site["expression"] for site in profile["annotation_sites"]["sites"]] == [
+        "fail()",
+        "fail()",
+    ]
+    assert profile["call_sites"] == {"site_count": 0, "truncated": False, "sites": []}
+    assert profile["structural_complexity"]["operations"] == {"count": 0}
+
+
+def test_annotation_stream_reports_type_parameter_uses_without_inventing_bound_resolution():
+    profile = evidence("def sample[T: Bound](value: T) -> T: pass\n")
+
+    assert [site["expression"] for site in profile["annotation_sites"]["sites"]] == ["T", "T"]
+    assert profile["annotation_sites"]["site_count"] == 2
+
+
 @pytest.mark.parametrize(
     "statement,end_column,value",
     [

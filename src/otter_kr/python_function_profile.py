@@ -31,6 +31,7 @@ _ATTRIBUTE_SITE_LIMIT = 16
 _COMPREHENSION_SITE_LIMIT = 16
 _CALL_SITE_LIMIT = 16
 _RETURN_SITE_LIMIT = 16
+_ANNOTATION_SITE_LIMIT = 16
 _CALL_ARGUMENT_LIMIT = 16
 _EXPRESSION_CHARACTER_LIMIT = 256
 
@@ -179,6 +180,40 @@ def _expression_evidence(expression: ast.expr) -> dict[str, object]:
     return {
         "expression": text[:_EXPRESSION_CHARACTER_LIMIT],
         "expression_truncated": len(text) > _EXPRESSION_CHARACTER_LIMIT,
+    }
+
+
+def _bounded_annotation_sites(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, object]:
+    annotations: list[tuple[ast.expr, dict[str, str]]] = []
+    for parameter_kind, arguments in (
+        ("positional_only", node.args.posonlyargs),
+        ("positional_or_keyword", node.args.args),
+        ("var_positional", [node.args.vararg] if node.args.vararg is not None else []),
+        ("keyword_only", node.args.kwonlyargs),
+        ("var_keyword", [node.args.kwarg] if node.args.kwarg is not None else []),
+    ):
+        for argument in arguments:
+            if argument.annotation is not None:
+                annotations.append(
+                    (
+                        argument.annotation,
+                        {
+                            "kind": "parameter",
+                            "name": argument.arg,
+                            "parameter_kind": parameter_kind,
+                        },
+                    )
+                )
+    if node.returns is not None:
+        annotations.append((node.returns, {"kind": "return"}))
+    annotations.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
+    return {
+        "site_count": len(annotations),
+        "truncated": len(annotations) > _ANNOTATION_SITE_LIMIT,
+        "sites": [
+            {**metadata, **_source_span(annotation), **_expression_evidence(annotation)}
+            for annotation, metadata in annotations[:_ANNOTATION_SITE_LIMIT]
+        ],
     }
 
 
@@ -351,6 +386,7 @@ def _profile_matches(
             "primitive_ratio": density.primitive_ratio,
         },
         **_function_evidence(node),
+        "annotation_sites": _bounded_annotation_sites(node),
         "structural_complexity": {
             "operands": _structural_measure(lambda: count_operands(node)),
             "operations": _structural_measure(lambda: count_operations(node)),

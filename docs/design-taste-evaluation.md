@@ -847,3 +847,93 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 9: preserve declared function annotation syntax
+
+### Preflight and test list
+
+Slice 8 is committed as `cc83bda`; the workspace is clean. Select the remaining evidence gap
+around type declarations: primitive-density counts discard the actual signature annotation
+expressions. Consumers need those declarations when investigating whether a representation
+protects distinctions. Syntax alone does not establish a type guarantee or enforcement.
+The review-packet transport is closed after the prescribed support-server cleanup; bounded
+source/caller/test inspection supplies the evidence. No support server is running or started.
+
+Scope: add `annotation_sites` to found function profiles. Preserve source-ordered annotations
+on the selected function's positional-only, positional-or-keyword, variadic positional,
+keyword-only, and variadic keyword parameters, plus its return annotation. Parameter rows name
+the parameter and its syntactic kind; return rows have a distinct tag. Include source spans
+and normalized expressions. Retain at most 16 sites with total/truncation, normalize only the
+retained expressions, and bound expression text at the existing 256 characters. Unannotated
+parameters do not become inferred annotations. Include explicitly annotated `self`/`cls`.
+Do not include local/nested declarations, type comments, or type-parameter declarations;
+do not resolve names, evaluate annotations, run a checker, or infer decorator/inherited types.
+
+Direct production composition is `_profile_matches`; callers are current exact/batch profiles,
+captured-source profiles/snapshots, and class method profiles. Preserve unavailable/ambiguous
+profile shapes, body-only call/return evidence, structural measurements, and annotation-density
+semantics. The existing density helper deliberately excludes `self`/`cls` and return annotations;
+it must not acquire the new stream's different selection policy. The focused evidence/profile/
+snapshot baseline passed 96 tests.
+
+Beck test list: public annotation stream for all five parameter kinds plus return; no declarations;
+0/1/16/17 sites and independently bounded expression text; multiline/quoted/compound expressions;
+async and explicit receiver annotations; nested/local/type-comment exclusions; no target-code
+execution; all five profile consumers and historical capture. Add one meaningful red before
+production edits, then minimal green and whole fast suite; characterize remaining boundaries
+while green. Reuse existing source-span/expression formatting; no preparatory tidy is required.
+All planned paths are tracked; no untracked-file dispositions are needed.
+
+### Red, green, and representation review
+
+The focused test for all five parameter kinds plus a return annotation failed against unchanged
+production with `KeyError: 'annotation_sites'` (1 failed). The minimal implementation adds one
+header collector/formatter using existing `_source_span` and `_expression_evidence`, and one
+field in the shared found-profile producer. All 97 focused tests passed, then the complete
+1,560-test suite passed (61.10 seconds). The remaining 20 focused examples are green
+characterization of bounds, normalization, exclusions, unchanged density/body policies, and
+historical provenance, rather than additional claimed red cycles. All 117 focused tests pass.
+
+Compare the incumbent explicit evidence-stream functions, a generic stream registry/serializer,
+and a new annotation record class. The new stream has one selection/assembly owner and one
+transient AST/metadata pairing; it has no independent lifecycle or construction invariant
+requiring a new class. A registry would introduce callbacks/options to accommodate different
+site shapes and selection policies across existing streams. Keep an explicit annotation owner
+and share the established span/expression mechanisms. Density and annotation evidence have
+different selection promises: gathering their selection under one rule would change existing
+meaning. Retain the density helper and prove that its counts do not clip with the new stream.
+
+Replacement accounting: no old stream is removed. Add one bounded signature observation,
+five explicit parameter-kind mappings, and one shared-profile composition point. Retain the
+body walker, all measurements, validation/capture paths, expression clipping, and source-span
+formatting. Normalization/serialization of an annotation occurs only after this stream's site
+limit; the existing density calculation remains independently complete. This adds required
+evidence work without multiplying producer paths across the five consumers. Developed/Clear
+benefit from explicit parameter/return tags and preserved names/kinds; Unique/Coherent benefit
+from sharing formatting and composition. It does not prove a Simple gain: this is added
+behavior. No refactoring framework or semantic type resolver is justified by this admission.
+
+While green, clarify the parameter-kind local name and rename the existing shared-consumer
+contract test to cover signature and body evidence. Parameterize boundary cases, retain hand-worked
+expected spans/kinds, and reuse the existing five-consumer test instead of copying transport
+fixtures. No broader production or test abstraction improves the demonstrated responsibility.
+No expectations were relaxed to make the new behavior pass.
+
+Scoped post-slice review covers the new collector, sibling evidence streams, density selection,
+found/unavailable/ambiguous profile composition, all five profile/snapshot consumers, and the
+captured-report comparator (which continues to compare structural counts only). No required
+follow-up was found within this admission. The stream preserves declarations, not checker
+configuration/results, resolved type identities, or effective guarantees. These remain evidence
+gaps for future consumer-driven work. The implementing agent performed this review; it was not
+an independent reviewer trial.
+
+All 117 focused checks pass after the green naming/test refactor (3.33 seconds). Untracked-file
+dispositions: none; all seven changed paths were already tracked. No support server was started.
+Final full-state verification commands (results accompany the staged review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-annotation-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```
