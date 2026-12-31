@@ -90,6 +90,15 @@ class _NameCollector(ast.NodeVisitor):
         kind = "reference" if isinstance(node.ctx, ast.Load) else "assignment"
         self._record(node.id, node, kind)
 
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        kind = {
+            ast.Load: "attribute_reference",
+            ast.Store: "attribute_assignment",
+            ast.Del: "attribute_delete",
+        }[type(node.ctx)]
+        self._record(node.attr, node, kind)
+        self.generic_visit(node)
+
 
 def find_names(
     repository: Path, query: str, file_source: TrackedFileSource | None = None

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from otter_kr.git_ports import CommitFileChange
 from otter_kr.python_historical_neighborhood import find_historical_neighborhood
+from tests.support import git_repository, write_python
 
 
 class FakeChanges:
@@ -11,6 +12,21 @@ class FakeChanges:
             CommitFileChange("c2", 200, "src/a.py", 1, 0),
             CommitFileChange("c2", 200, "src/b.py", 1, 0),
         ]
+
+
+def test_includes_a_seed_file_that_only_uses_an_attribute(tmp_path: Path) -> None:
+    write_python(tmp_path, "src/a.py", "neighborhood.observe_source()\n")
+    write_python(tmp_path, "src/b.py", "unrelated = 1\n")
+    git_repository(tmp_path, "src")
+
+    report = find_historical_neighborhood(
+        tmp_path, "observe_source", since_unix_time=100, limit=4, changes=FakeChanges()
+    )
+
+    assert report.seed_paths == ("src/a.py",)
+    assert [(edge.seed_path, edge.neighbor_path) for edge in report.edges] == [
+        ("src/a.py", "src/b.py"),
+    ]
 
 
 def test_reports_bounded_history_provenance(monkeypatch, tmp_path: Path) -> None:

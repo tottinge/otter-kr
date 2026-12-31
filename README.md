@@ -28,6 +28,22 @@ Structural complexity and evidence for semantic analysis remain development dire
 and class profiles, primitive density, carrier guards, variable clusters, object lifecycle, and
 external field rules provide observations for the consuming human or agent to interpret.
 
+### Python identifier and attribute uses
+
+`python_names` accepts `repository_root` and `term` and reports lexical-family matches in
+tracked Python source. Alongside definitions and ordinary name occurrences, it includes
+attribute uses such as `neighborhood.observe_source(...)`. Attribute load, store, and delete
+contexts have kinds `attribute_reference`, `attribute_assignment`, and `attribute_delete`.
+A method call's callee is an attribute reference; that kind also includes non-call reads.
+Locations use one-based lines and zero-based AST columns at the start of the attribute
+expression, including its receiver. Augmented assignment has a store context.
+
+These observations do not resolve receiver types, dispatch, or definition identity. Two
+same-named attributes may be unrelated. Existing identifier kinds remain unchanged, and
+the compatibility `research` operation `python.names` returns the same evidence.
+Historical neighborhoods derive their seed paths from these occurrences, including files
+whose only matching use is an attribute. This does not establish semantic coupling.
+
 ### Source-identified design-state snapshots
 
 `python_design_snapshot` accepts an absolute `repository_root`, a repository-relative Python

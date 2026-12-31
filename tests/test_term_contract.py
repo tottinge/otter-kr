@@ -144,3 +144,53 @@ def test_term_runs_real_analyzers_without_forwarding_unused_history(
         **({} if typed else {"detail": "ignored"}),
     }
     assert response["data"]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_name_search_exposes_method_uses_as_attribute_references(tmp_path, typed):
+    write_python(
+        tmp_path, "sample.py", "def observe_source():\n    pass\nneighborhood.observe_source()\n"
+    )
+    git_repository(tmp_path, "sample.py")
+
+    response = invoke(
+        "python.names", typed, {"repository_root": str(tmp_path), "term": "observe_source"}
+    )
+
+    assert response["status"] == "ok"
+    assert response["data"]["occurrences"] == [
+        {"path": "sample.py", "line": 1, "column": 0, "name": "observe_source", "kind": "function"},
+        {
+            "path": "sample.py",
+            "line": 3,
+            "column": 0,
+            "name": "observe_source",
+            "kind": "attribute_reference",
+        },
+    ]
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_structural_neighborhood_emits_one_node_per_neighbor(tmp_path, typed):
+    write_python(
+        tmp_path, "sample.py", "def payment(amount):\n    total = amount\n    return total\n"
+    )
+    git_repository(tmp_path, "sample.py")
+
+    response = invoke(
+        "python.neighborhood.structural",
+        typed,
+        {"repository_root": str(tmp_path), "seed" if typed else "term": "payment"},
+    )
+
+    assert response["status"] == "ok"
+    assert response["data"]["nodes"] == [
+        {"name": "amount", "occurrence_count": 2},
+        {"name": "total", "occurrence_count": 2},
+    ]
+    assert response["data"]["edges"] == [
+        {"seed": "payment", "neighbor": "amount", "weight": 1, "reason": "shared file"},
+        {"seed": "payment", "neighbor": "amount", "weight": 1, "reason": "shared scope"},
+        {"seed": "payment", "neighbor": "total", "weight": 1, "reason": "shared file"},
+        {"seed": "payment", "neighbor": "total", "weight": 1, "reason": "shared scope"},
+    ]

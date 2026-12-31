@@ -1,7 +1,77 @@
 from pathlib import Path
 
+import pytest
+
 from otter_kr.python_names import find_names
 from tests.support import git_repository, write_python
+
+
+@pytest.mark.parametrize(
+    "source,kind,column",
+    [
+        ("neighborhood.observe_source(tree, path)\n", "attribute_reference", 0),
+        ("callback = neighborhood.observe_source\n", "attribute_reference", 11),
+        ("neighborhood.observe_source = callback\n", "attribute_assignment", 0),
+        ("del neighborhood.observe_source\n", "attribute_delete", 4),
+    ],
+    ids=["method-call", "read", "write", "delete"],
+)
+def test_reports_attribute_use_with_its_syntactic_role(
+    tmp_path: Path, source, kind, column
+) -> None:
+    write_python(tmp_path, "service.py", source)
+    git_repository(tmp_path, "service.py")
+
+    report = find_names(tmp_path, "observe_source")
+
+    assert report.to_dict()["occurrences"] == [
+        {
+            "path": "service.py",
+            "line": 1,
+            "column": column,
+            "name": "observe_source",
+            "kind": kind,
+        },
+    ]
+
+
+def test_attribute_search_retains_definitions_and_distinct_receivers(tmp_path: Path) -> None:
+    write_python(
+        tmp_path,
+        "service.py",
+        "def observe_source():\n    pass\n"
+        "left.observe_source()\nright.observe_source()\nright.build()\n",
+    )
+    git_repository(tmp_path, "service.py")
+
+    report = find_names(tmp_path, "observe_source")
+
+    assert [(item.line, item.name, item.kind) for item in report.occurrences] == [
+        (1, "observe_source", "function"),
+        (3, "observe_source", "attribute_reference"),
+        (4, "observe_source", "attribute_reference"),
+    ]
+
+
+def test_chained_attributes_retain_receiver_names_and_lexical_matches(tmp_path: Path) -> None:
+    write_python(tmp_path, "service.py", "payment.payment_total.value\n")
+    git_repository(tmp_path, "service.py")
+
+    report = find_names(tmp_path, "payment")
+
+    assert [(item.name, item.kind) for item in report.occurrences] == [
+        ("payment_total", "attribute_reference"),
+        ("payment", "reference"),
+    ]
+
+
+def test_returns_no_occurrences_when_no_identifier_or_attribute_matches(tmp_path: Path) -> None:
+    write_python(tmp_path, "service.py", "neighborhood.build()\n")
+    git_repository(tmp_path, "service.py")
+
+    report = find_names(tmp_path, "observe_source")
+
+    assert report.occurrences == ()
 
 
 def test_finds_exact_definition_and_reference(tmp_path: Path) -> None:
