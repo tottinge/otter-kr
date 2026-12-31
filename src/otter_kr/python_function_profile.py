@@ -14,6 +14,7 @@ from otter_kr.python_sources import (
     CollectedFunction,
     FunctionCollector,
     collect_tracked_functions,
+    is_repository_python_path,
 )
 from otter_kr.python_structural_complexity import (
     COMPREHENSION_NODES,
@@ -40,14 +41,7 @@ class FunctionTarget:
     qualified_name: str
 
     def __post_init__(self) -> None:
-        path = Path(self.path)
-        if (
-            path.is_absolute()
-            or path.suffix != ".py"
-            or path.as_posix() != self.path
-            or ".." in path.parts
-            or "\\" in self.path
-        ):
+        if not is_repository_python_path(self.path):
             raise ValueError("path must be a repository-relative Python file.")
         if not all(part.isidentifier() for part in self.qualified_name.split(".")):
             raise ValueError("qualified_name must be a dot-separated Python identifier.")

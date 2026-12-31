@@ -44,6 +44,35 @@ the compatibility `research` operation `python.names` returns the same evidence.
 Historical neighborhoods derive their seed paths from these occurrences, including files
 whose only matching use is an attribute. This does not establish semantic coupling.
 
+### Imported-name call candidates
+
+`python_imported_call_sites` accepts `repository_root`, an absolute import `module`, an imported
+`name`, and `paths` containing 1–16 distinct normalized repository-relative Python files.
+It selects direct module-body absolute `from module import name [as alias]` declarations and
+reports calls whose callee is that local name. The imported module is never loaded or resolved
+to a file; it may be external to the repository. This typed-only operation leaves the
+compatibility router unchanged.
+
+Each parsed file has four independently bounded streams: `matching_imports`, `call_candidates`,
+`binding_sites`, and `scope_gaps`. Each retains at most 16 source-ordered sites with a total and
+truncation flag. Import display limits do not limit which aliases are investigated. Call sites
+include their enclosing function/class declaration's name and location; `null` denotes module
+syntax. These are syntactic enclosures, not resolved Python namespaces or runtime call targets.
+
+Binding sites record parameters, store/delete contexts, other imports, definitions, global/nonlocal
+declarations, exception targets, and pattern captures matching the selected spellings. They are
+observations, not shadowing or name-lookup verdicts. Calls remain candidates even when such sites
+exist. Class/function headers, lambdas, and comprehensions are excluded from call collection;
+encountered excluded expressions mentioning selected aliases have gap locations. Gaps are not
+an exhaustive list of Python binding or dynamic-dispatch limitations. Conditional/relative/star
+imports and attribute calls do not select additional candidates in this admission. Absence of
+candidates or binding sites never proves absence of callers or shadowing.
+
+`coverage` counts requested and parsed files. File rows retain request order; `not_parsed` rows
+have no invented zero counts. Inspect warnings and unavailable rows even with a top-level `ok`.
+Only selected tracked regular Python sources are read. Evidence uses working-tree source;
+it is not an atomic multi-file or historical snapshot.
+
 ### Source-identified design-state snapshots
 
 `python_design_snapshot` accepts an absolute `repository_root`, a repository-relative Python

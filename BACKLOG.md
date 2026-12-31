@@ -35,6 +35,7 @@ make design judgments.
 | Function/class profiles (KR-058) | Exact and batch function profiles, class fields/methods, bounded decision/access/comprehension/call/return sites, and raw receiver-attribute sites | Choose a concrete missing observation from a source-grounded analysis; no further profile slice is selected |
 | Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
 | Consumer validation | General dogfooding and regression corpus | Independent reviewer/provider-effect trials remain open |
+| Incoming call syntax | Bounded explicit from-imports, alias call candidates, binding observations, and excluded-scope locations for selected files | Qualified module calls and additional syntax scopes need separately bounded admissions; no runtime target resolution is claimed |
 
 `python_design_snapshot`
 captures one exact function from a tracked working-tree file or a regular blob at a resolved

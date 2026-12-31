@@ -542,3 +542,135 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 6 preflight: imported-name call candidates
+
+The working tree is clean at `2c171fe`; the approved baseline passed 1,430 tests and was
+reinstalled and smoke-checked locally. No support server is running or will be started.
+
+Scope: one typed-only `python_imported_call_sites` operation, its analyzer/query, focused MCP
+tests, README/backlog, and this record. Inputs are an explicit absolute import module, imported
+name, and 1–16 distinct normalized repository-relative Python caller paths. No module-to-file
+identity or runtime import resolution is inferred. The first observation joins a direct-name
+call spelling to a matching explicit module-body `from ... import ... [as ...]` declaration.
+
+Direct production caller: a new operation-catalog entry and typed invocation in `server.py`.
+Existing name, import, profile, and test-mapping operations retain their contracts. Reuse tracked
+regular-source parsing and existing source diagnostics; do not extend the compatibility router.
+Report selected-file coverage and retain unavailable file rows without inventing zero evidence.
+Within each parsed file, independently bounded import, call-candidate, binding, and scope-gap
+streams retain totals and source locations. Enclosing definitions have names and declaration
+locations; they are syntactic enclosures, not resolved namespaces or caller identities.
+
+Test list (one new behavior at a time):
+
+1. A direct call using an explicit imported alias has the import and enclosing-function locations.
+2. Parameters, stores/deletes, imports, definitions, and scope declarations matching that spelling
+   are exposed as binding observations; shadowed spellings are not labeled resolved callers.
+3. Bounds, duplicate/invalid paths, selector errors, native type validation, unavailable sources,
+   and parsed-file coverage remain explicit and independent.
+4. Other modules, attribute calls, relative imports, signatures, lambdas, and comprehensions do
+   not silently become supported call relationships; unsupported body scopes have source gaps.
+
+Tidy First decision: After. Keep this query separate from test mappings and semantic resolution.
+Refactor collector/report duplication only after the new public behavior is green. All inference
+about name lookup, execution, identity, and design remains with the consumer.
+
+Untracked-file dispositions planned: **add** `src/otter_kr/python_imported_call_sites.py` and
+**add** `tests/test_imported_call_sites.py`. Other intended changes are existing tracked files.
+
+### First red
+
+The focused alias/caller example failed through the real MCP client because
+`python_imported_call_sites` is not available. This is a new public-capability red, not an
+import/compile placeholder. Command:
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-imported-calls-red tests/test_imported_call_sites.py::test_imported_alias_call_has_its_import_and_enclosing_definition
+```
+
+### First green and binding red
+
+The first alias/call example passed, followed by all 1,431 tests (53.23 seconds). The intermediate
+report does not yet collect other binding forms. Twelve binding examples then failed because
+`binding_sites` was empty: parameters, stores/deletes, imports, definitions, global declarations,
+exception targets, and pattern captures. Call spellings remain candidates in these examples.
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-imported-calls-first-green
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-imported-calls-bindings-red tests/test_imported_call_sites.py::test_candidate_spelling_keeps_binding_observations_instead_of_resolving_calls
+```
+
+### Binding green and excluded-scope red
+
+All 13 focused tests and the complete 1,443-test suite passed (53.28 seconds). Binding sites
+now record syntactic parameters, stores/deletes, imports, definitions, scope declarations,
+exception targets, and pattern captures. They do not decide name lookup or suppress candidates.
+
+Seven excluded-context examples then failed: lambda/comprehension calls were incorrectly
+included under their enclosing definition, while skipped signature/class-header expressions
+had no gap observation. The next admission excludes those scopes and reports locations of
+excluded expressions mentioning the selected alias. Gaps are encountered exclusions, not an
+exhaustive Python name-resolution or runtime-analysis certificate.
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-imported-calls-bindings-green
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-imported-calls-gaps-red tests/test_imported_call_sites.py::test_unsupported_contexts_are_gaps_instead_of_direct_call_candidates --tb=short
+```
+
+### Excluded-scope green and representation review
+
+All 20 focused examples and the complete 1,450-test suite passed (54.03 seconds). Before
+refactoring, 48 public behavior/contract guards passed, covering source ordering, independent
+bounds, unsupported forms, nested provenance, native validation, and unavailable source rows.
+These extra guards characterize the existing green behavior, rather than additional TDD cycles.
+
+Representation concern: four provenance values travel together from AST declaration to the
+definition stack and then to calls, bindings, and gaps. The visitor constructs qualified names
+through dictionary keys and three event writers independently copy that dictionary shape.
+Compare keeping the dictionaries, centralizing copying in a helper, and a frozen definition-site
+value owning child-name construction and serialization. A helper can centralize copying; the
+value gathers both construction and provenance representation. Choose that value for this role.
+
+`_DefinitionSite.within` now derives the qualified name, syntactic kind, and declaration location.
+The immutable value is carried on the stack; one collector method serializes the current site.
+Removed: inline frame dictionaries, string-key qualified-name lookup, and three copying dialects.
+Retained: visitor traversal and stack lifetime, each evidence stream, source-selection policy,
+and the requirement to serialize provenance. Added: one private value class, its factory/serializer,
+and calls through them. This is a source-location role, not a resolved scope/namespace model.
+The original 48 public guards still passed after this refactor; no expectation was rewritten.
+
+A second concrete duplication was the normalized Python-file selector grammar shared by the new
+query and `FunctionTarget`. Gather that predicate in `python_sources` while preserving each
+caller's error text and precedence. Existing profile/class/snapshot callers and their contract
+tests protect the old admission. This expands the green refactor scope to the shared source
+module and function-target constructor; it adds no new accepted input shape.
+
+Virtue assessment: Working remains the gate; Unique/Coherent improve through authoritative
+construction, provenance serialization, and path grammar. The definition-site value makes the
+carried concept explicit (Developed/Clear). The additional class and calls do not by themselves
+establish a Simple or Brief loss or gain; the responsibilities above replace existing handling.
+No framework, semantic ownership model, or speculative resolver was added.
+
+Scoped review covers every collector callback, syntax exclusions, bounds applied after alias
+selection, typed invocation, compatibility rejection, shared tracked-source admission, and all
+`FunctionTarget` consumers. Unsupported and unavailable cases remain explicit. The review found
+one follow-up: directly assert ordinary imports without `as`, as well as aliases. The initial
+public example now covers both forms without production changes; this is characterization.
+The first final full suite passed 1,481 tests before that additional guard. No other required
+follow-up was found inside this admission. More syntax forms, scope relationships, immutable
+provenance, and qualified calls remain separately selected evidence work.
+
+Test-refactor decision: share incidental request assembly, preserve independent expected facts,
+and add source-read/health counterexamples. These strengthening examples are characterization.
+Untracked dispositions: **add** the new analyzer and its MCP test module named in preflight;
+all other changed paths are existing tracked files. No support server was started.
+
+Final verification commands (results accompany the complete-state review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-imported-calls-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```

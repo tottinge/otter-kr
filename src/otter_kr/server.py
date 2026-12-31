@@ -70,6 +70,7 @@ from otter_kr.python_function_profile import (
 from otter_kr.python_graph import build_python_import_graph
 from otter_kr.python_groups import find_repeated_groups
 from otter_kr.python_historical_neighborhood import find_historical_neighborhood
+from otter_kr.python_imported_call_sites import ImportedCallQuery, find_imported_call_sites
 from otter_kr.python_imports import import_python
 from otter_kr.python_inventory import inventory_python
 from otter_kr.python_literals import find_repeated_literals
@@ -122,6 +123,17 @@ def _profile_function_target(definition: OperationDefinition, _research, **query
         return response.reject("invalid_query", str(error))
     return _execute_operation(
         definition.prepare_command(query["repository_root"], target), response
+    )
+
+
+def _imported_call_sites(definition: OperationDefinition, _research, **arguments) -> dict:
+    response = ResponseContext(definition.operation, arguments)
+    try:
+        query = ImportedCallQuery(arguments["module"], arguments["name"], tuple(arguments["paths"]))
+    except ValueError as error:
+        return response.reject("invalid_query", str(error))
+    return _execute_operation(
+        definition.prepare_command(arguments["repository_root"], query), response
     )
 
 
@@ -478,6 +490,22 @@ OPERATION_CATALOG = (
             ],
         },
         compatibility_execution=_run_line_origins_catalog,
+    ),
+    OperationDefinition(
+        operation="python.imported_call_sites",
+        title="Find imported-name call candidates",
+        description=(
+            "Report explicit from-imports, direct-name call candidates, and binding observations."
+        ),
+        parameters=(
+            OperationParameter("repository_root", str),
+            OperationParameter("module", str),
+            OperationParameter("name", str),
+            OperationParameter("paths", Annotated[list[str], Field(min_length=1, max_length=16)]),
+        ),
+        analyzer=find_imported_call_sites,
+        typed_invocation=_imported_call_sites,
+        compatibility=False,
     ),
     OperationDefinition(
         operation="python.names",

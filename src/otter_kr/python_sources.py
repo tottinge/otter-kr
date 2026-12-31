@@ -22,6 +22,18 @@ class CollectedFunction:
     end_line: int
 
 
+def is_repository_python_path(value: str) -> bool:
+    """Recognize normalized repository-relative Python file selectors without reading them."""
+    path = Path(value)
+    return (
+        not path.is_absolute()
+        and path.suffix == ".py"
+        and path.as_posix() == value
+        and ".." not in path.parts
+        and "\\" not in value
+    )
+
+
 def tracked_python_files(
     repository: Path, file_source: TrackedFileSource | None = None
 ) -> list[Path]:
