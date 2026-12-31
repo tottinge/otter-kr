@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_commit, git_repository, write_python
+from tests.support import git_commit, git_repository, operation_context, write_python
 
 
 def invoke(tool, arguments):
@@ -83,13 +83,7 @@ def test_files_admits_eight_paths_and_binds_the_original_tuple():
         assert query == {"since_unix_time": 1, "limit": 2}
         return command.execute()
 
-    context = OperationContext(
-        run=unexpected,
-        query_run=unexpected,
-        bounded=execute,
-        reject=unexpected,
-        unimplemented=unexpected,
-    )
+    context = operation_context(fallback=unexpected, bounded=execute)
     specification = replace(OPERATION_REGISTRY.find("git.review_packet.files"), analyzer=analyzer)
     result = specification.execute(
         ResearchRequest.create(

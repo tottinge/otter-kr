@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_commit, git_repository, write_python
+from tests.support import git_commit, git_repository, operation_context, write_python
 
 OPERATIONS = [
     (
@@ -151,7 +151,7 @@ def test_bounded_path_preserves_spelling_and_projects_only_its_query(
     def unexpected(*args, **kwargs):
         pytest.fail("An admitted file query should run directly.")
 
-    context = OperationContext(run, unexpected, unexpected, unexpected, unexpected)
+    context = operation_context(fallback=unexpected, run=run)
     definition = replace(OPERATION_REGISTRY.find(operation), analyzer=analyzer)
     request = ResearchRequest.create(
         "/unused",

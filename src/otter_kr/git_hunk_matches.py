@@ -52,11 +52,9 @@ def match_hunks(
     topic_commit_sha: str | None = None,
     prior_commit_sha: str | None = None,
     prior_distance: int | None = None,
-    include_unmatched: bool = False,
 ) -> tuple[HunkMatch, ...]:
     matches: list[HunkMatch] = []
     for topic_hunk in topic:
-        topic_matched = False
         for prior_hunk in prior:
             if topic_hunk.fingerprint == prior_hunk.fingerprint:
                 shared_context: tuple[str, ...] = ()
@@ -79,7 +77,6 @@ def match_hunks(
                 method = "context_overlap"
                 if not overlap:
                     continue
-            topic_matched = True
             matches.append(
                 _matched_record(
                     topic_hunk,
@@ -92,32 +89,7 @@ def match_hunks(
                     prior_distance=prior_distance,
                 )
             )
-        if include_unmatched and not topic_matched:
-            matches.append(
-                HunkMatch(
-                    topic_hunk.fingerprint,
-                    "",
-                    topic_hunk.path,
-                    "",
-                    topic_hunk_id=topic_hunk.hunk_id,
-                    topic_range=_range(topic_hunk),
-                    topic_commit_sha=topic_commit_sha,
-                    prior_commit_sha=prior_commit_sha,
-                    prior_distance=prior_distance,
-                    method="no_match",
-                    status="unmatched",
-                )
-            )
     return tuple(matches)
-
-
-def match_hunk_candidates(
-    topic: tuple[TopicHunk, ...],
-    prior: tuple[TopicHunk, ...],
-    **kwargs: object,
-) -> tuple[HunkMatch, ...]:
-    """Return matched records plus one explicit unmatched record per topic hunk."""
-    return match_hunks(topic, prior, include_unmatched=True, **kwargs)
 
 
 def _matched_record(

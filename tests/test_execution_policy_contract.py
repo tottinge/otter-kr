@@ -8,10 +8,10 @@ import pytest
 from fastmcp import Client
 
 from otter_kr.git_files import GitRepository, InvalidGitRepository
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.python_behavioral_neighborhood import InvalidBehavioralSeed
 from otter_kr.server import OPERATION_REGISTRY, _run_operation, create_server
-from tests.support import git_repository, write_python
+from tests.support import git_repository, operation_context, write_python
 
 OPERATIONS = ["python.neighborhood.behavioral", "python.complexity"]
 
@@ -35,7 +35,7 @@ def execute(operation, definition, root):
     def unexpected(*args, **kwargs):
         pytest.fail("Custom policies should use query execution.")
 
-    context = OperationContext(unexpected, run, unexpected, unexpected, unexpected)
+    context = operation_context(fallback=unexpected, query_run=run)
     return definition.execute(request, context)
 
 

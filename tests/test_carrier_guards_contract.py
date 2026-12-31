@@ -6,9 +6,9 @@ from dataclasses import replace
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_repository, write_python
+from tests.support import git_repository, operation_context, write_python
 
 
 def invoke(tool, arguments):
@@ -104,13 +104,7 @@ def test_guards_always_forwards_the_normalized_paths_keyword(path, expected):
     def unexpected(*args, **kwargs):
         pytest.fail("Guards should use direct operation execution.")
 
-    context = OperationContext(
-        run=execute,
-        query_run=unexpected,
-        bounded=unexpected,
-        reject=unexpected,
-        unimplemented=unexpected,
-    )
+    context = operation_context(fallback=unexpected, run=execute)
     specification = replace(OPERATION_REGISTRY.find("python.carrier_guards"), analyzer=analyzer)
     result = specification.execute(
         ResearchRequest.create(

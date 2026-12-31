@@ -407,6 +407,10 @@ Each typed tool names its required inputs directly: `python_names` requires `ter
 Git tools require `since_unix_time` and `limit`. The compatibility `research` router accepts the
 same admitted operations and fields for older clients.
 
+For `python.variable_cluster`, supply either `term` or `terms`; omitting both returns
+`invalid_query` through either transport. An unadmitted operation name sent to `research`
+returns `not_implemented` with the admitted names in `error.correction.valid_operations`.
+
 ## Design boundary
 
 Repository analysis lives in framework-independent modules under `src/otter_kr`. The MCP server

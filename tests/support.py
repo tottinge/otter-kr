@@ -4,6 +4,8 @@ from typing import Any
 
 from fastmcp import Client
 
+from otter_kr.operation_registry import OperationContext
+
 
 async def call_research(server: Any, request: dict[str, Any]) -> dict[str, Any]:
     """Invoke the research tool while keeping transport plumbing out of tests."""
@@ -84,3 +86,13 @@ def assert_unreadable_file_warning(warning: dict[str, str], path: str) -> None:
         "path": path,
         "message": "File could not be decoded as UTF-8.",
     }
+
+
+def operation_context(*, fallback, run=None, query_run=None, bounded=None, reject=None):
+    """Configure active execution roles while giving all other roles one fallback."""
+    return OperationContext(
+        run=fallback if run is None else run,
+        query_run=fallback if query_run is None else query_run,
+        bounded=fallback if bounded is None else bounded,
+        reject=fallback if reject is None else reject,
+    )

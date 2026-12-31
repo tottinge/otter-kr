@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_commit, git_repository, write_python
+from tests.support import git_commit, git_repository, operation_context, write_python
 
 
 def invoke(tool, arguments):
@@ -188,13 +188,7 @@ def test_origins_keeps_nonpositive_lines_in_the_admitted_query_object():
         assert query == {"term": "HEAD"}
         return command.execute()
 
-    context = OperationContext(
-        run=execute,
-        query_run=unexpected,
-        bounded=unexpected,
-        reject=unexpected,
-        unimplemented=unexpected,
-    )
+    context = operation_context(fallback=unexpected, run=execute)
     specification = replace(OPERATION_REGISTRY.find("git.line_origins"), analyzer=analyzer)
     result = specification.execute(
         ResearchRequest.create(

@@ -6,9 +6,9 @@ from dataclasses import replace
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_commit, git_repository, write_python
+from tests.support import git_commit, git_repository, operation_context, write_python
 
 
 def invoke(tool, arguments):
@@ -251,12 +251,8 @@ def test_lifecycle_omits_history_keywords_only_when_both_bounds_are_absent(bound
     def unexpected(*args, **kwargs):
         pytest.fail("An admitted carrier should reach the selected execution service.")
 
-    context = OperationContext(
-        run=execute("unbounded"),
-        query_run=unexpected,
-        bounded=execute("bounded"),
-        reject=unexpected,
-        unimplemented=unexpected,
+    context = operation_context(
+        fallback=unexpected, run=execute("unbounded"), bounded=execute("bounded")
     )
     specification = replace(OPERATION_REGISTRY.find("python.object_lifecycle"), analyzer=analyzer)
     result = specification.execute(

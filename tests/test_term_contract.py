@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_repository, write_python
+from tests.support import git_repository, operation_context, write_python
 
 OPERATIONS = [
     ("python.names", "term", "A term is required for python.names."),
@@ -98,7 +98,7 @@ def test_term_binds_a_positional_selector_and_uses_query_execution(
         pytest.fail("Ordinary selectors should use query execution.")
 
     definition = replace(OPERATION_REGISTRY.find(operation), analyzer=analyzer)
-    context = OperationContext(unexpected, run, unexpected, unexpected, unexpected)
+    context = operation_context(fallback=unexpected, query_run=run)
     request = ResearchRequest.create("/unused", operation, term=term, **ECHO_FIELDS, path="ignored")
     assert definition.execute(request, context) == (Path("/unused"), term)
 

@@ -1,4 +1,4 @@
-from otter_kr.git_hunk_matches import match_hunk_candidates, match_hunks
+from otter_kr.git_hunk_matches import match_hunks
 from otter_kr.git_hunks import extract_hunks
 
 
@@ -38,14 +38,10 @@ def test_match_carries_ranges_context_and_commit_distance() -> None:
     assert match.prior_distance == 3
 
 
-def test_match_candidates_preserves_an_explicit_no_match() -> None:
+def test_no_prior_hunks_returns_no_matches() -> None:
     topic = extract_hunks(b"+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n")
 
-    candidate = match_hunk_candidates(topic, (), topic_commit_sha="topic")[0]
-
-    assert candidate.status == "unmatched"
-    assert candidate.method == "no_match"
-    assert candidate.prior_fingerprint == ""
+    assert match_hunks(topic, ()) == ()
 
 
 def test_preserves_range_overlap_as_a_distinct_match_method() -> None:

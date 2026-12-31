@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_commit, git_repository, write_python
+from tests.support import git_commit, git_repository, operation_context, write_python
 
 TOPICS = [("git.topic", "changes"), ("git.topic_hunks", "hunks")]
 UNUSED_FIELDS = {
@@ -85,7 +85,7 @@ def test_topic_binds_positional_selector_and_uses_direct_execution(operation, ro
         pytest.fail("Topics should use direct execution without compatibility query overrides.")
 
     definition = replace(OPERATION_REGISTRY.find(operation), analyzer=analyzer)
-    context = OperationContext(run, unexpected, unexpected, unexpected, unexpected)
+    context = operation_context(fallback=unexpected, run=run)
     request = ResearchRequest.create(
         "/unused", operation, term=term, **UNUSED_FIELDS, path="ignored"
     )

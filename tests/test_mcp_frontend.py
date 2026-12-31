@@ -1144,9 +1144,7 @@ def test_research_tool_rejects_non_admitted_operations_with_stable_shape() -> No
     assert rejection["operation"] == "git.affinity"
     assert rejection["query"] == {"repository_root": "/repo/two"}
     assert rejection["error"]["code"] == "not_implemented"
-    assert rejection["error"]["message"] == (
-        "No repository research capabilities have been admitted yet."
-    )
+    assert rejection["error"]["message"] == ("Operation 'git.affinity' is not admitted.")
     assert rejection["error"]["correction"]["action"] == (
         "Retry with one of the admitted operation names."
     )
@@ -3274,21 +3272,21 @@ def test_review_packet_files_scopes_to_multiple_paths(tmp_path: Path) -> None:
     ]
 
 
-def test_variable_cluster_rejects_without_an_exact_name() -> None:
-    report = asyncio.run(
-        call_research(
-            create_server(),
-            {
-                "repository_root": "/repo",
-                "operation": "python.variable_cluster",
-            },
-        )
-    )
+@pytest.mark.parametrize("tool_name", ["research", "python_variable_cluster"])
+def test_variable_cluster_rejects_without_an_exact_name(tool_name) -> None:
+    async def call():
+        query = {"repository_root": "/repo"}
+        if tool_name == "research":
+            query["operation"] = "python.variable_cluster"
+        async with Client(create_server()) as client:
+            return (await client.call_tool(tool_name, query)).data
+
+    report = asyncio.run(call())
 
     assert report["status"] == "rejected"
     assert report["error"] == {
-        "code": "not_implemented",
-        "message": "Variable-cluster evidence has not been admitted yet.",
+        "code": "invalid_query",
+        "message": "term or terms is required for python.variable_cluster.",
     }
 
 

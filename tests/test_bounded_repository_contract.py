@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_commit, git_repository, write_python
+from tests.support import git_commit, git_repository, operation_context, write_python
 
 OPERATION_KEYS = {
     "python.representation_inventory": {"hotspots", "duplicates", "distributions", "ownership"},
@@ -109,7 +109,7 @@ def test_bounded_repository_binds_only_its_history_fields(operation):
     def unexpected(*args, **kwargs):
         pytest.fail("Repository history should use bounded execution.")
 
-    context = OperationContext(unexpected, unexpected, bounded, unexpected, unexpected)
+    context = operation_context(fallback=unexpected, bounded=bounded)
     definition = replace(OPERATION_REGISTRY.find(operation), analyzer=analyzer)
     request = ResearchRequest.create(
         "/unused",

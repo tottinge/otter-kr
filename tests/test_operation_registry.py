@@ -17,6 +17,7 @@ from otter_kr.operation_registry import (
     VariableOccurrenceQuery,
 )
 from otter_kr.server import OPERATION_REGISTRY
+from tests.support import operation_context
 
 
 def execution_context(
@@ -24,15 +25,8 @@ def execution_context(
     *,
     bounded=None,
     reject=None,
-    unimplemented=None,
 ) -> OperationContext:
-    return OperationContext(
-        run=runner,
-        query_run=runner,
-        bounded=bounded or runner,
-        reject=reject or runner,
-        unimplemented=unimplemented or runner,
-    )
+    return operation_context(fallback=runner, bounded=bounded or runner, reject=reject or runner)
 
 
 def test_registry_finds_an_admitted_operation() -> None:
@@ -42,22 +36,17 @@ def test_registry_finds_an_admitted_operation() -> None:
     assert registry.find("python.example") is definition
 
 
-def test_registry_combines_independently_owned_operation_sets() -> None:
+def test_registry_captures_its_mapping_and_keeps_stable_name_order() -> None:
     first = OPERATION_REGISTRY.find("python.inventory")
     second = OPERATION_REGISTRY.find("python.imports")
+    registrations = {"python.second": second, "python.first": first}
+    registry = OperationRegistry(registrations)
 
-    registry = OperationRegistry({"python.first": first}, {"python.second": second})
+    registrations.clear()
 
     assert registry.names() == ("python.first", "python.second")
     assert registry.find("python.first") is first
     assert registry.find("python.second") is second
-
-
-def test_registry_rejects_an_operation_owned_by_two_registration_sets() -> None:
-    specification = OPERATION_REGISTRY.find("python.inventory")
-
-    with pytest.raises(ValueError, match="Duplicate operation registrations: python.example"):
-        OperationRegistry({"python.example": specification}, {"python.example": specification})
 
 
 def test_registry_rejects_an_unknown_operation() -> None:
@@ -290,11 +279,8 @@ def test_variable_cluster_operation_spec_owns_both_query_forms() -> None:
         calls.append((operation, command.repository_root, metadata))
         return command.execute()
 
-    def unimplemented(*args, **kwargs):
-        return "unimplemented"
-
     spec = replace(OPERATION_REGISTRY.find("python.variable_cluster"), analyzer=analyzer)
-    context = execution_context(runner, unimplemented=unimplemented)
+    context = execution_context(runner)
     cluster = spec.execute(
         ResearchRequest.create(
             "/repo", "python.variable_cluster", terms=["count", "limit"], limit=2
@@ -308,10 +294,6 @@ def test_variable_cluster_operation_spec_owns_both_query_forms() -> None:
     )
     assert occurrence == "ran"
     assert calls[-1] == ("python.variable_cluster", "/repo", {"term": "count"})
-    assert (
-        spec.execute(ResearchRequest.create("/repo", "python.variable_cluster"), context)
-        == "unimplemented"
-    )
 
 
 def test_registered_term_owns_its_envelope_policy() -> None:

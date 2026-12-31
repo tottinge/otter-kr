@@ -430,7 +430,11 @@ def _run_variable_catalog(
             term=term,
         )
     if terms is None and term is None:
-        return context.unimplemented(request.operation, request.repository_root)
+        return context.reject(
+            request.operation,
+            request.repository_root,
+            "term or terms is required for python.variable_cluster.",
+        )
     metadata = {"term": term} if term is not None else {"terms": terms}
     try:
         if term is not None:
@@ -1206,16 +1210,10 @@ def _invalid_query(operation: str, repository_root: str, message: str, **query: 
     )
 
 
-def _not_implemented(operation: str, repository_root: str) -> dict:
-    return ResponseContext.for_repository(operation, repository_root).reject(
-        "not_implemented", "Variable-cluster evidence has not been admitted yet."
-    )
-
-
 def _not_admitted(operation: str, repository_root: str, valid_operations: tuple[str, ...]) -> dict:
     return ResponseContext.for_repository(operation, repository_root).reject(
         "not_implemented",
-        "No repository research capabilities have been admitted yet.",
+        f"Operation '{operation}' is not admitted.",
         correction={
             "action": "Retry with one of the admitted operation names.",
             "valid_operations": list(valid_operations),
@@ -1330,7 +1328,6 @@ def create_server() -> FastMCP:
             query_run=run,
             bounded=_run_bounded,
             reject=_invalid_query,
-            unimplemented=_not_implemented,
         )
         return dispatch_research(request, OPERATION_REGISTRY, context)
 

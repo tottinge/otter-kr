@@ -84,7 +84,7 @@ def test_variable_cluster_no_selector_ignores_history(tmp_path, selectors):
         },
     ).data
     assert response["status"] == "rejected"
-    assert response["error"]["code"] == "not_implemented"
+    assert response["error"]["code"] == "invalid_query"
     assert response["query"] == {"repository_root": str(tmp_path / "absent")}
 
 

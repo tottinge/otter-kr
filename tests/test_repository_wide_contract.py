@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from otter_kr.operation_registry import OperationContext, ResearchRequest
+from otter_kr.operation_registry import ResearchRequest
 from otter_kr.server import OPERATION_REGISTRY, create_server
-from tests.support import git_repository, write_python
+from tests.support import git_repository, operation_context, write_python
 
 OPERATIONS = [
     "python.imports",
@@ -69,7 +69,7 @@ def test_repository_wide_analyzer_receives_only_repository(operation):
         pytest.fail("Root-only operations should use query execution.")
 
     definition = replace(OPERATION_REGISTRY.find(operation), analyzer=analyzer)
-    context = OperationContext(unexpected, run, unexpected, unexpected, unexpected)
+    context = operation_context(fallback=unexpected, query_run=run)
     request = ResearchRequest.create(
         "/unused", operation, **ECHO_FIELDS, path="ignored", paths=["ignored"]
     )

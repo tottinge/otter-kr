@@ -5,14 +5,11 @@ import pytest
 
 from otter_kr.git_cli_history import GitHistoryValidationError
 from otter_kr.git_files import GitFileSourceError, InvalidGitRepository
-from otter_kr.operation_registry import (
-    OperationContext,
-    OperationRegistry,
-    ResearchRequest,
-)
+from otter_kr.operation_registry import OperationRegistry, ResearchRequest
 from otter_kr.python_behavioral_neighborhood import InvalidBehavioralSeed
 from otter_kr.repository_command import RepositoryCommand, propagate_value_error
 from otter_kr.server import OPERATION_REGISTRY, _run_bounded, _run_operation, dispatch_research
+from tests.support import operation_context
 
 
 def test_dispatch_research_admits_a_registry_entry_without_dispatcher_changes() -> None:
@@ -22,13 +19,7 @@ def test_dispatch_research_admits_a_registry_entry_without_dispatcher_changes() 
     def run(*args: object, **kwargs: object) -> dict[str, bool]:
         return {"executed": True}
 
-    context = OperationContext(
-        run=run,
-        query_run=run,
-        bounded=run,
-        reject=run,
-        unimplemented=run,
-    )
+    context = operation_context(fallback=run)
     definition = replace(
         OPERATION_REGISTRY.find("python.inventory"), operation="python.example", analyzer=analyzer
     )
