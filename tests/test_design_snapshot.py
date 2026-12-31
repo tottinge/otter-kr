@@ -99,6 +99,31 @@ def test_committed_assignment_sites_use_captured_targets_and_values(tmp_path):
     }
 
 
+def test_committed_annotated_declaration_preserves_absent_initializer_from_captured_bytes(tmp_path):
+    write_python(tmp_path, "service.py", "def sample():\n    old: OldToken\n")
+    git_repository(tmp_path, "service.py")
+    baseline = git_commit(tmp_path, "Capture original typed declaration")
+    write_python(tmp_path, "service.py", "def sample():\n    new: NewToken = new_target()\n")
+
+    report = snapshot(
+        {
+            "repository_root": str(tmp_path),
+            "path": "service.py",
+            "qualified_name": "sample",
+            "revision": "HEAD",
+        }
+    )
+
+    assert report["status"] == "ok", report
+    assert report["data"]["source"]["commit_sha"] == baseline
+    assert report["data"]["measurement_contract_version"] == "1"
+    stream = report["data"]["profile"]["annotated_assignment_sites"]
+    assert stream["site_count"] == 1
+    assert stream["sites"][0]["target"]["expression"] == "old"
+    assert stream["sites"][0]["annotation"]["expression"] == "OldToken"
+    assert stream["sites"][0]["value"] is None
+
+
 def test_working_tree_snapshot_identifies_the_measured_source(tmp_path: Path) -> None:
     write_python(tmp_path, "pricing.py", "def price(amount: int):\n    return amount\n")
     git_repository(tmp_path, "pricing.py")

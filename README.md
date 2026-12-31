@@ -276,7 +276,7 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   Named keywords retain their names. Calls and arguments are listed by source position; this
   is not execution order or argument-to-parameter binding. Calls sharing a start position
   retain outer-before-inner traversal order. Calls in comprehensions are included as syntax;
-  nested definitions and lambda bodies, decorators, defaults, and annotations are excluded.
+  nested definitions and lambda bodies, decorators, defaults, and signature annotations are excluded.
   The stream retains at most 16 calls and 16 supplied arguments per call, with total counts
   and independent truncation flags. Normalized callee and argument expressions retain up to
   256 characters with `expression_truncated`; truncation may leave an incomplete expression.
@@ -321,6 +321,19 @@ nested definitions. These examples use the otter-kr checkout as the target repos
   lexical observations. No dataflow, resolved producer, object identity, evaluation order,
   reachability, or runtime mutation effect is inferred. All five profile/snapshot consumers
   preserve the stream, including historical captures, without changing existing measurements.
+  The separate `annotated_assignment_sites` stream preserves body declarations such as
+  `result: Token = build()`. Each row includes its statement span, normalized `target` and
+  `annotation`, and optional initializer `value`. No written initializer is `value = null`;
+  explicit `= None` retains an expression record. `simple_name` preserves the parser's bare-name
+  target flag: parenthesized names, attributes, and subscripts are false. This is a syntactic
+  distinction, not a design-quality judgment. Up to 16 source-ordered sites are retained with
+  total/truncation; each target, annotation, and initializer has the independent 256-character
+  expression bound. Ordinary assignments and signature annotations retain their separate policies.
+  Nested definitions/classes are excluded. Body annotation expressions may also appear in lexical
+  call/access evidence; that does not establish that they execute. No type resolution, enforcement,
+  target evaluation, dataflow, or runtime write effect is inferred. A declaration without an
+  initializer is not treated as an assignment of a value. All five consumers preserve the stream,
+  including historical captures. Existing measurement and return-evidence meanings are unchanged.
 - A batch accepts 1–16 targets, parses each selected file once, and returns one profile per
   target in request order. Check each profile's `match_status` for missing, ambiguous,
   or unavailable definitions.

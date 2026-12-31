@@ -8,6 +8,195 @@ def evidence(body: str) -> dict[str, object]:
     return profile_python_source(PythonSource("sample.py", body.encode()), "sample")
 
 
+def test_annotated_assignment_site_preserves_target_annotation_and_initializer():
+    profile = evidence("def sample():\n    result: Result = build()\n")
+
+    assert profile["annotated_assignment_sites"] == {
+        "site_count": 1,
+        "truncated": False,
+        "sites": [
+            {
+                "line": 2,
+                "column": 4,
+                "end_line": 2,
+                "end_column": 28,
+                "simple_name": True,
+                "target": {"expression": "result", "expression_truncated": False},
+                "annotation": {"expression": "Result", "expression_truncated": False},
+                "value": {"expression": "build()", "expression_truncated": False},
+            }
+        ],
+    }
+    assert profile["assignment_sites"] == {"site_count": 0, "truncated": False, "sites": []}
+
+
+@pytest.mark.parametrize(
+    "initializer,value",
+    [
+        ("", None),
+        (" = None", {"expression": "None", "expression_truncated": False}),
+        (" = 'None'", {"expression": "'None'", "expression_truncated": False}),
+        (" = source", {"expression": "source", "expression_truncated": False}),
+    ],
+)
+def test_annotated_declaration_retains_initializer_absence_instead_of_inventing_a_value(
+    initializer, value
+):
+    profile = evidence(f"def sample():\n    result: Token{initializer}\n")
+
+    assert profile["annotated_assignment_sites"]["sites"][0]["value"] == value
+    assert profile["annotation_sites"]["site_count"] == 0
+    assert profile["primitive_density"]["total_count"] == 0
+
+
+@pytest.mark.parametrize(
+    "target,normalized,simple_name",
+    [
+        ("result", "result", True),
+        ("(result)", "result", False),
+        ("self.state", "self.state", False),
+        ("rows[index]", "rows[index]", False),
+    ],
+)
+def test_annotated_target_keeps_the_parser_bare_name_distinction(target, normalized, simple_name):
+    stream = evidence(f"def sample():\n    {target}: Token\n")["annotated_assignment_sites"]
+
+    assert stream["sites"][0]["target"] == {"expression": normalized, "expression_truncated": False}
+    assert stream["sites"][0]["simple_name"] is simple_name
+    assert stream["sites"][0]["value"] is None
+
+
+@pytest.mark.parametrize("count", [0, 1, 16, 17])
+def test_annotated_assignment_bounds_preserve_count_and_source_order(count):
+    body = "".join(f"    item_{index}: Token\n" for index in range(count)) or "    pass\n"
+
+    stream = evidence("def sample():\n" + body)["annotated_assignment_sites"]
+
+    assert stream["site_count"] == count
+    assert stream["truncated"] is (count > 16)
+    assert [site["line"] for site in stream["sites"]] == list(range(2, min(count, 16) + 2))
+    assert [site["target"]["expression"] for site in stream["sites"]] == [
+        f"item_{index}" for index in range(min(count, 16))
+    ]
+
+
+@pytest.mark.parametrize("length,truncated", [(256, False), (257, True)])
+@pytest.mark.parametrize("place,character", [("target", "x"), ("annotation", "T"), ("value", "v")])
+def test_annotated_assignment_expression_limits_are_independent(
+    length, truncated, place, character
+):
+    target = "x" * length if place == "target" else "result"
+    annotation = "T" * length if place == "annotation" else "Token"
+    value = "v" * length if place == "value" else "source"
+
+    stream = evidence(f"def sample():\n    {target}: {annotation} = {value}\n")[
+        "annotated_assignment_sites"
+    ]
+
+    assert stream["site_count"] == 1
+    assert stream["truncated"] is False
+    assert stream["sites"][0][place] == {
+        "expression": character * 256,
+        "expression_truncated": truncated,
+    }
+
+
+def test_annotated_assignment_preserves_multiline_statement_and_normalized_expressions():
+    stream = evidence(
+        "def sample():\n"
+        "    result: Mapping[\n"
+        "        str,\n"
+        "        Token,\n"
+        "    ] = (\n"
+        "        build()\n"
+        "    )\n"
+    )["annotated_assignment_sites"]
+
+    assert stream["sites"] == [
+        {
+            "line": 2,
+            "column": 4,
+            "end_line": 7,
+            "end_column": 5,
+            "simple_name": True,
+            "target": {"expression": "result", "expression_truncated": False},
+            "annotation": {"expression": "Mapping[str, Token]", "expression_truncated": False},
+            "value": {"expression": "build()", "expression_truncated": False},
+        }
+    ]
+
+
+def test_annotated_assignment_stream_excludes_signatures_nested_declarations_and_other_forms():
+    profile = evidence(
+        "def sample(value: Header) -> Header:\n"
+        "    ordinary = source\n"
+        "    value += 1\n"
+        "    if (bound := fetch()): pass\n"
+        "    def nested(): hidden: Token\n"
+        "    async def later(): hidden: Token\n"
+        "    class Nested: hidden: Token\n"
+    )
+
+    assert profile["annotated_assignment_sites"] == {
+        "site_count": 0,
+        "truncated": False,
+        "sites": [],
+    }
+    assert profile["assignment_sites"]["site_count"] == 1
+    assert profile["annotation_sites"]["site_count"] == 2
+
+
+def test_annotation_and_initializer_calls_remain_syntax_without_evaluating_target_source():
+    profile = evidence(
+        "raise AssertionError('target source must not execute')\n"
+        "def sample():\n    state: annotation_factory() = initializer()\n"
+    )
+
+    site = profile["annotated_assignment_sites"]["sites"][0]
+    assert site["annotation"]["expression"] == "annotation_factory()"
+    assert site["value"]["expression"] == "initializer()"
+    assert [call["callee"]["expression"] for call in profile["call_sites"]["sites"]] == [
+        "annotation_factory",
+        "initializer",
+    ]
+    assert profile["structural_complexity"]["operations"] == {"count": 2}
+
+
+def test_annotated_and_ordinary_assignment_limits_do_not_filter_one_another():
+    profile = evidence(
+        "def sample(value: Header):\n"
+        + "".join(
+            f"    plain_{index} = value\n    typed_{index}: Token = build(value)\n"
+            for index in range(17)
+        )
+    )
+
+    for key in ("assignment_sites", "annotated_assignment_sites", "call_sites"):
+        assert profile[key]["site_count"] == 17
+        assert profile[key]["truncated"] is True
+        assert len(profile[key]["sites"]) == 16
+    assert profile["annotation_sites"]["site_count"] == 1
+
+
+def test_async_annotated_initializer_remains_evidence_when_a_measure_is_unsupported():
+    profile = evidence("async def sample():\n    result: Token = await fetch()\n")
+
+    assert profile["annotated_assignment_sites"]["sites"][0]["value"] == {
+        "expression": "await fetch()",
+        "expression_truncated": False,
+    }
+    assert "diagnostic" in profile["structural_complexity"]["operations"]
+
+
+def test_annotated_declarations_retain_unreachable_source_in_order():
+    stream = evidence("def sample():\n    first: Token\n    return\n    later: Token = source\n")[
+        "annotated_assignment_sites"
+    ]
+
+    assert [site["target"]["expression"] for site in stream["sites"]] == ["first", "later"]
+    assert [site["line"] for site in stream["sites"]] == [2, 4]
+
+
 def test_assignment_site_preserves_written_target_and_producer_expression():
     profile = evidence("def sample():\n    result = build()\n")
 

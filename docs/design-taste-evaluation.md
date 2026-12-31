@@ -1030,3 +1030,97 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 11: preserve annotated initialization syntax
+
+### Preflight and test list
+
+Start from clean `4c1354e`, the approved ordinary-assignment slice with 1,608 passing tests.
+The focused evidence/profile/snapshot baseline passes 145 checks. The review-packet transport
+remains closed after prior lifecycle cleanup; bounded source/caller/test inspection supplies
+the evidence. No support server is running or started.
+
+Consumer question: what annotation and initializer are written when a representation's state
+is prepared, such as `self.stack: list[Context] = []`? Signature `annotation_sites` excludes local
+annotations, and ordinary `assignment_sites` intentionally excludes `ast.AnnAssign`. Add a
+separate `annotated_assignment_sites` stream; do not broaden either existing selection policy.
+Each source-ordered row preserves its statement span, normalized target and annotation,
+`simple_name` (the parser's bare-name target flag), and optional initializer `value`. No written
+initializer is `null`; explicit `= None` is an expression record. `simple_name` distinguishes a
+bare name from parenthesized names/attribute/subscript targets; it is syntax, not a virtue score.
+Retain at most 16 rows with total/truncation and the existing 256-character per-expression bound.
+Preserve the shared lexical walk and all five consumers, including captured historical source.
+
+No type resolution, enforcement, object identity, dataflow, target evaluation, or runtime write
+effect is claimed. Annotated declarations without an initializer are not invented assignments
+of a value. Class-body/nested declarations, signatures, and other assignment forms remain
+outside this stream; existing body call/access streams retain their own syntax policies.
+
+Direct composition is `_function_evidence` into `_profile_matches`, then exact/batch current
+and captured-source functions and class method profiles. The stream can share source-span and
+expression formatting without transport, selector, capture, or measurement changes. A possible
+green refactor is gathering the nullable-expression rule shared with return evidence; preserve
+the established distinction between no expression and the literal `None`. Return/profile
+callers and their existing tests are part of that refactoring scope. No preparatory tidy needed.
+
+Beck test list: annotated result; absent versus explicit-none initializer; bare/parenthesized/
+attribute/subscript targets; 0/1/16/17 rows; target/annotation/value expression bounds; multiline
+spans; nested/signature/other-assignment exclusions; independent ordinary/signature streams;
+all five consumers and historical capture. All planned paths are tracked; no untracked
+dispositions are needed. Write one meaningful red before the first production edit.
+
+### Red, green, and representation review
+
+The focused typed-initialization test failed against unchanged production with `KeyError:
+'annotated_assignment_sites'` (1 failed). The minimal implementation adds one collection case
+to the existing lexical walk and a separately bounded formatter. All 146 focused checks passed,
+then the complete 1,609-test suite passed (62.82 seconds). The additional 30 cases characterize
+green behavior: absence versus explicit `None`/string values, parser target flags, independent
+bounds, spans, exclusions, body syntax versus measured operations, five consumers, and historical
+capture. They are not additional claimed TDD red cycles. All 176 focused tests passed before
+the green extraction (4.12 seconds) and after it (4.17 seconds).
+
+Representation comparison: expanding ordinary assignments would change an existing selection
+promise; merging locals into signature annotations would obscure different roles. A separate
+stream reuses existing traversal and formatting while exposing the known distinctions. A new
+record class or generic stream registry would add machinery around this transient projection
+without an evidenced construction rule or variation to own. Keep the explicit stream owner.
+
+The minimal green code repeated the optional-expression decision already used by return sites.
+Extract `_optional_expression_evidence` while green. It accepts a missing AST expression or
+a real expression, preserving the distinction between parser absence and a `None` literal.
+Removed: two independently written nullable-expression conditionals. Retained: one conditional,
+existing normalization/clipping, return-site semantics, and each stream's site admission/limits.
+Added: the named helper and two calls. There is no new sentinel, state, or sequencing protocol.
+Signature annotations still omit absent declarations; they do not adopt the initializer's null
+representation. Independent old return examples and new initializer examples protect both roles.
+
+This gives the optional-expression rule one home (Unique/Easy/Coherent), and makes typed state
+preparation and absence explicit (Developed/Clear). The feature adds required observation work;
+no overall Simple reduction is inferred from moving the conditional. No material peer loss was
+identified in the green refactor. The tests parameterize boundary inputs and reuse the existing
+five-consumer fixture without weakening or rewriting old expected results.
+
+The read-only in-process MCP example `FunctionCollector.__init__` now exposes two typed
+initializations: `self.stack: list[_DefinitionContext] = []` and
+`self.definitions: list[CollectedFunction] = []`. Both have complete spans and unclipped
+expressions. These observations describe source preparation, not enforced element types.
+
+Scoped review covers declarations with/without values, target flags, all independent bounds,
+existing body/signature streams, return evidence, structural measures, five consumers, and
+historical capture. It found a documentation follow-up: the call-stream exclusion describes
+signature annotations, not body annotation expressions. Clarify that wording and characterize
+the existing syntax/measurement distinction: two written calls can accompany an operations
+count of two because the measurement excludes the annotation expression while counting the
+assignment and initializer call. No collector or measurement policy change is made. No other
+required follow-up was found. This is the implementing agent's review, not an independent trial.
+
+Untracked-file dispositions: none; all seven changed paths were already tracked. No support
+server was started. Final full-state verification commands (results accompany staged review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-annassign-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```

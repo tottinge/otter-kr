@@ -32,7 +32,7 @@ make design judgments.
 | Area | Shipped baseline | Remaining work to select |
 | --- | --- | --- |
 | Structural complexity (KR-057) | Distinct operands, operation occurrences, structural paths, and per-measure diagnostics | Admit one unsupported syntax shape for one measure, with an explicit counting contract |
-| Function/class profiles (KR-058) | Exact and batch function profiles, class fields/methods, bounded decision/access/comprehension/call/return/annotation/ordinary-assignment sites, and raw receiver-attribute sites | Select additional assignment forms or another missing observation from a consumer question; written syntax does not establish dataflow or enforced type guarantees |
+| Function/class profiles (KR-058) | Exact and batch profiles, class fields/methods, bounded control/access/call/return/annotation sites, ordinary and annotated assignments, and raw receiver attributes | Select further assignment forms or another missing observation from a consumer question; syntax does not establish dataflow or enforced type guarantees |
 | Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
 | Consumer validation | General dogfooding and regression corpus | Independent reviewer/provider-effect trials remain open |
 | Incoming call syntax | Bounded explicit from-imports, alias call candidates, binding observations, and excluded-scope locations for selected files | Qualified module calls and additional syntax scopes need separately bounded admissions; no runtime target resolution is claimed |

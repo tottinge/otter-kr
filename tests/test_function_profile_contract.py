@@ -109,6 +109,24 @@ def test_profile_consumers_preserve_assignment_evidence(profile_consumer):
     assert profile["return_sites"]["sites"][0]["value"]["expression"] == "result"
 
 
+def test_profile_consumers_preserve_typed_declarations_and_initializers(profile_consumer):
+    profile = profile_consumer(
+        "class Service:\n    def run(self, value):\n"
+        "        prepared: Token\n"
+        "        result: Result = self.client.send(value)\n"
+        "        return result\n"
+    )
+
+    stream = profile["annotated_assignment_sites"]
+    assert stream["site_count"] == 2
+    assert stream["sites"][0]["target"]["expression"] == "prepared"
+    assert stream["sites"][0]["value"] is None
+    assert stream["sites"][1]["annotation"]["expression"] == "Result"
+    assert stream["sites"][1]["value"]["expression"] == "self.client.send(value)"
+    assert profile["assignment_sites"]["site_count"] == 0
+    assert profile["call_sites"]["site_count"] == 1
+
+
 def test_function_profile_schema_retains_three_required_strings():
     async def discover():
         async with Client(create_server()) as client:

@@ -33,6 +33,7 @@ _CALL_SITE_LIMIT = 16
 _RETURN_SITE_LIMIT = 16
 _ANNOTATION_SITE_LIMIT = 16
 _ASSIGNMENT_SITE_LIMIT = 16
+_ANNOTATED_ASSIGNMENT_SITE_LIMIT = 16
 _ASSIGNMENT_TARGET_LIMIT = 16
 _CALL_ARGUMENT_LIMIT = 16
 _EXPRESSION_CHARACTER_LIMIT = 256
@@ -141,6 +142,7 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
     calls: list[ast.Call] = []
     returns: list[ast.Return] = []
     assignments: list[ast.Assign] = []
+    annotated_assignments: list[ast.AnnAssign] = []
     for statement in node.body:
         for candidate, parent in _body_nodes(statement, node):
             if isinstance(candidate, ast.If):
@@ -161,6 +163,8 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
                 returns.append(candidate)
             elif isinstance(candidate, ast.Assign):
                 assignments.append(candidate)
+            elif isinstance(candidate, ast.AnnAssign):
+                annotated_assignments.append(candidate)
     return {
         "if_guards": _bounded_decision_sites(guards),
         "comparisons": _bounded_decision_sites(comparisons, include_operators=True),
@@ -169,6 +173,7 @@ def _function_evidence(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str
         "call_sites": _bounded_call_sites(calls),
         "return_sites": _bounded_return_sites(returns),
         "assignment_sites": _bounded_assignment_sites(assignments),
+        "annotated_assignment_sites": _bounded_annotated_assignment_sites(annotated_assignments),
     }
 
 
@@ -187,6 +192,10 @@ def _expression_evidence(expression: ast.expr) -> dict[str, object]:
         "expression": text[:_EXPRESSION_CHARACTER_LIMIT],
         "expression_truncated": len(text) > _EXPRESSION_CHARACTER_LIMIT,
     }
+
+
+def _optional_expression_evidence(expression: ast.expr | None) -> dict[str, object] | None:
+    return _expression_evidence(expression) if expression is not None else None
 
 
 def _bounded_annotation_sites(node: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, object]:
@@ -282,6 +291,24 @@ def _bounded_assignment_sites(assignments: list[ast.Assign]) -> dict[str, object
     }
 
 
+def _bounded_annotated_assignment_sites(assignments: list[ast.AnnAssign]) -> dict[str, object]:
+    assignments.sort(key=lambda statement: (statement.lineno, statement.col_offset))
+    return {
+        "site_count": len(assignments),
+        "truncated": len(assignments) > _ANNOTATED_ASSIGNMENT_SITE_LIMIT,
+        "sites": [
+            {
+                **_source_span(statement),
+                "simple_name": bool(statement.simple),
+                "target": _expression_evidence(statement.target),
+                "annotation": _expression_evidence(statement.annotation),
+                "value": _optional_expression_evidence(statement.value),
+            }
+            for statement in assignments[:_ANNOTATED_ASSIGNMENT_SITE_LIMIT]
+        ],
+    }
+
+
 def _bounded_return_sites(returns: list[ast.Return]) -> dict[str, object]:
     returns.sort(key=lambda statement: (statement.lineno, statement.col_offset))
     return {
@@ -290,9 +317,7 @@ def _bounded_return_sites(returns: list[ast.Return]) -> dict[str, object]:
         "sites": [
             {
                 **_source_span(statement),
-                "value": (
-                    _expression_evidence(statement.value) if statement.value is not None else None
-                ),
+                "value": _optional_expression_evidence(statement.value),
             }
             for statement in returns[:_RETURN_SITE_LIMIT]
         ],
