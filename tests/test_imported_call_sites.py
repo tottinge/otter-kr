@@ -6,6 +6,7 @@ import pytest
 from fastmcp import Client
 
 from otter_kr.python_imported_call_sites import (
+    CallCandidate,
     ImportedCallQuery,
     UnparsedFileCallEvidence,
     find_imported_call_sites,
@@ -98,6 +99,50 @@ def test_incoming_call_wire_contract_preserves_parsed_and_unavailable_rows(tmp_p
     }
 
 
+@pytest.mark.parametrize(
+    "statement,kind,column,origin",
+    [
+        ("import other as quote", "import", 7, {"module": "other"}),
+        (
+            "from other import f as quote",
+            "import_from",
+            18,
+            {"module": "other", "relative_level": 0, "imported_name": "f"},
+        ),
+        (
+            "from . import f as quote",
+            "import_from",
+            14,
+            {"module": None, "relative_level": 1, "imported_name": "f"},
+        ),
+    ],
+)
+def test_binding_wire_contract_retains_import_origin_without_optional_placeholder_fields(
+    tmp_path, statement, kind, column, origin
+):
+    write_python(
+        tmp_path, "caller.py", "from billing.rules import price as quote\n" + statement + "\n"
+    )
+    git_repository(tmp_path, "caller.py")
+
+    bindings = analyze(tmp_path).files["caller.py"].binding_sites.to_dict()
+
+    assert bindings == {
+        "site_count": 1,
+        "truncated": False,
+        "sites": [
+            {
+                "kind": kind,
+                "local_name": "quote",
+                "line": 2,
+                "column": column,
+                "enclosing_definition": None,
+                **origin,
+            }
+        ],
+    }
+
+
 def test_call_evidence_identity_and_observations_use_one_capture_even_if_the_file_changes(
     tmp_path, monkeypatch
 ):
@@ -124,14 +169,7 @@ def test_call_evidence_identity_and_observations_use_one_capture_even_if_the_fil
     assert file_evidence.source_identity == SourceIdentity(
         "caller.py", len(before), sha256(before).hexdigest()
     )
-    assert list(file_evidence.call_candidates.sites) == [
-        {
-            "local_name": "price",
-            "line": 2,
-            "column": 0,
-            "enclosing_definition": None,
-        }
-    ]
+    assert file_evidence.call_candidates.sites == (CallCandidate("price", 2, 0, None),)
     assert reads == [before]
     assert read_bytes(caller) == after
 
@@ -147,7 +185,7 @@ def test_call_source_identity_uses_raw_utf8_bytes_before_parser_normalization(tm
     assert file_evidence.source_identity == SourceIdentity(
         "caller.py", len(content), sha256(content).hexdigest()
     )
-    assert file_evidence.call_candidates.sites[0]["line"] == 3
+    assert file_evidence.call_candidates.sites[0].line == 3
 
 
 def test_call_source_identity_is_repeatable_and_detects_byte_edits_without_syntax_changes(tmp_path):
@@ -277,12 +315,11 @@ def test_candidate_spelling_keeps_binding_observations_instead_of_resolving_call
 
     file_evidence = report.files["caller.py"]
     assert file_evidence.call_candidates.site_count == 1
-    bindings = file_evidence.binding_sites.sites
-    assert len(bindings) == 1
-    assert bindings[0]["kind"] == kind
-    assert bindings[0]["local_name"] == "quote"
-    enclosing = bindings[0]["enclosing_definition"]
-    assert (enclosing["qualified_name"] if enclosing else None) == scope
+    (binding,) = file_evidence.binding_sites.sites
+    assert binding.kind == kind
+    assert binding.local_name == "quote"
+    enclosing = binding.enclosing_definition
+    assert (enclosing.qualified_name if enclosing else None) == scope
 
 
 @pytest.mark.parametrize(
@@ -333,10 +370,10 @@ def test_unsupported_contexts_are_gaps_instead_of_direct_call_candidates(
     file_evidence = report.files["caller.py"]
     assert file_evidence.call_candidates.site_count == 0
     assert file_evidence.scope_gaps.site_count == 1
-    gap = file_evidence.scope_gaps.sites[0]
-    assert gap["kind"] == kind
-    assert gap["reason"] == reason
-    assert gap["enclosing_definition"]["qualified_name"] == enclosing
+    (gap,) = file_evidence.scope_gaps.sites
+    assert gap.kind == kind
+    assert gap.reason == reason
+    assert gap.enclosing_definition.qualified_name == enclosing
 
 
 @pytest.mark.parametrize("count,shown,truncated", [(0, 0, False), (16, 16, False), (17, 16, True)])
@@ -360,7 +397,7 @@ def test_each_stream_has_its_own_total_and_source_ordered_limit(tmp_path, count,
         assert stream.site_count == count
         assert stream.truncated is truncated
         assert len(stream.sites) == shown
-        locations = [(site["line"], site["column"]) for site in stream.sites]
+        locations = [(site.line, site.column) for site in stream.sites]
         assert locations == sorted(locations)
 
 
@@ -373,7 +410,7 @@ def test_import_display_limit_does_not_limit_alias_selection(tmp_path):
 
     assert file_evidence.matching_imports.truncated is True
     assert file_evidence.call_candidates.site_count == 1
-    assert file_evidence.call_candidates.sites[0]["local_name"] == "quote_16"
+    assert file_evidence.call_candidates.sites[0].local_name == "quote_16"
 
 
 def test_lexical_definitions_and_nonlocal_declarations_keep_their_source_provenance(tmp_path):
@@ -392,14 +429,15 @@ def test_lexical_definitions_and_nonlocal_declarations_keep_their_source_provena
 
     file_evidence = analyze(tmp_path).files["caller.py"]
 
-    assert file_evidence.call_candidates.sites[0]["enclosing_definition"] == {
-        "kind": "function",
-        "qualified_name": "Preview.outer.inner",
-        "line": 5,
-        "column": 8,
-    }
+    enclosing = file_evidence.call_candidates.sites[0].enclosing_definition
+    assert (enclosing.kind, enclosing.qualified_name, enclosing.line, enclosing.column) == (
+        "function",
+        "Preview.outer.inner",
+        5,
+        8,
+    )
     assert [
-        (site["kind"], site["enclosing_definition"]["qualified_name"])
+        (site.kind, site.enclosing_definition.qualified_name)
         for site in file_evidence.binding_sites.sites
     ] == [
         ("store", "Preview.outer"),

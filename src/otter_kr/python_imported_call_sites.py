@@ -34,18 +34,103 @@ class ImportedCallQuery:
                 raise ValueError("paths must contain normalized repository-relative Python files.")
 
 
-def _position(node: ast.AST) -> dict[str, int]:
-    return {"line": node.lineno, "column": node.col_offset}
+@dataclass(frozen=True, slots=True)
+class _DefinitionSite:
+    kind: str
+    qualified_name: str
+    line: int
+    column: int
+
+    @classmethod
+    def within(
+        cls,
+        node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+        parent: _DefinitionSite | None,
+    ) -> _DefinitionSite:
+        name = f"{parent.qualified_name}.{node.name}" if parent else node.name
+        return cls(
+            "class" if isinstance(node, ast.ClassDef) else "function",
+            name,
+            node.lineno,
+            node.col_offset,
+        )
 
 
 @dataclass(frozen=True, slots=True)
-class ObservationSites:
+class MatchingImportSite:
+    local_name: str
+    line: int
+    column: int
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class CallCandidate:
+    local_name: str
+    line: int
+    column: int
+    enclosing_definition: _DefinitionSite | None
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleImportOrigin:
+    module: str
+
+
+@dataclass(frozen=True, slots=True)
+class FromImportOrigin:
+    module: str | None
+    relative_level: int
+    imported_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class BindingSite:
+    kind: str
+    local_name: str
+    line: int
+    column: int
+    enclosing_definition: _DefinitionSite | None
+    import_origin: ModuleImportOrigin | FromImportOrigin | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "kind": self.kind,
+            "local_name": self.local_name,
+            "line": self.line,
+            "column": self.column,
+            "enclosing_definition": (
+                asdict(self.enclosing_definition) if self.enclosing_definition else None
+            ),
+            **(asdict(self.import_origin) if self.import_origin else {}),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeGap:
+    kind: str
+    reason: str
+    line: int
+    column: int
+    enclosing_definition: _DefinitionSite | None
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class ObservationSites[Site: MatchingImportSite | CallCandidate | BindingSite | ScopeGap]:
     site_count: int
-    sites: tuple[dict, ...]
+    sites: tuple[Site, ...]
 
     @classmethod
-    def bounded(cls, sites: list[dict]) -> ObservationSites:
-        ordered = sorted(sites, key=lambda site: (site["line"], site["column"]))
+    def bounded(cls, sites: list[Site]) -> ObservationSites[Site]:
+        ordered = sorted(sites, key=lambda site: (site.line, site.column))
         return cls(len(ordered), tuple(ordered[:_SITE_LIMIT]))
 
     @property
@@ -56,17 +141,17 @@ class ObservationSites:
         return {
             "site_count": self.site_count,
             "truncated": self.truncated,
-            "sites": list(self.sites),
+            "sites": [site.to_dict() for site in self.sites],
         }
 
 
 @dataclass(frozen=True, slots=True)
 class ParsedFileCallEvidence:
     source_identity: SourceIdentity
-    matching_imports: ObservationSites
-    call_candidates: ObservationSites
-    binding_sites: ObservationSites
-    scope_gaps: ObservationSites
+    matching_imports: ObservationSites[MatchingImportSite]
+    call_candidates: ObservationSites[CallCandidate]
+    binding_sites: ObservationSites[BindingSite]
+    scope_gaps: ObservationSites[ScopeGap]
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -126,52 +211,28 @@ class ImportedCallReport:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class _DefinitionSite:
-    kind: str
-    qualified_name: str
-    line: int
-    column: int
-
-    @classmethod
-    def within(
-        cls,
-        node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
-        parent: _DefinitionSite | None,
-    ) -> _DefinitionSite:
-        name = f"{parent.qualified_name}.{node.name}" if parent else node.name
-        return cls(
-            "class" if isinstance(node, ast.ClassDef) else "function",
-            name,
-            node.lineno,
-            node.col_offset,
-        )
-
-    def to_dict(self) -> dict[str, object]:
-        return asdict(self)
-
-
 class _CandidateCollector(ast.NodeVisitor):
     def __init__(self, aliases: set[str], selected_imports: set[ast.alias]) -> None:
         self.aliases = aliases
         self.selected_imports = selected_imports
         self.definitions: list[_DefinitionSite] = []
-        self.calls: list[dict] = []
-        self.bindings: list[dict] = []
-        self.gaps: list[dict] = []
+        self.calls: list[CallCandidate] = []
+        self.bindings: list[BindingSite] = []
+        self.gaps: list[ScopeGap] = []
 
-    def _enclosing_definition(self) -> dict[str, object] | None:
-        return self.definitions[-1].to_dict() if self.definitions else None
+    def _enclosing_definition(self) -> _DefinitionSite | None:
+        return self.definitions[-1] if self.definitions else None
 
     def _gap(self, node: ast.AST, reason: str = "body_scope_not_analyzed") -> None:
         if any(isinstance(item, ast.Name) and item.id in self.aliases for item in ast.walk(node)):
             self.gaps.append(
-                {
-                    "kind": type(node).__name__,
-                    "reason": reason,
-                    **_position(node),
-                    "enclosing_definition": self._enclosing_definition(),
-                }
+                ScopeGap(
+                    type(node).__name__,
+                    reason,
+                    node.lineno,
+                    node.col_offset,
+                    self._enclosing_definition(),
+                )
             )
 
     visit_Lambda = _gap
@@ -180,16 +241,23 @@ class _CandidateCollector(ast.NodeVisitor):
     visit_DictComp = _gap
     visit_GeneratorExp = _gap
 
-    def _binding(self, kind: str, node: ast.AST, name: str | None, **facts) -> None:
+    def _binding(
+        self,
+        kind: str,
+        node: ast.AST,
+        name: str | None,
+        import_origin: ModuleImportOrigin | FromImportOrigin | None = None,
+    ) -> None:
         if name in self.aliases:
             self.bindings.append(
-                {
-                    "kind": kind,
-                    "local_name": name,
-                    **_position(node),
-                    "enclosing_definition": self._enclosing_definition(),
-                    **facts,
-                }
+                BindingSite(
+                    kind,
+                    name,
+                    node.lineno,
+                    node.col_offset,
+                    self._enclosing_definition(),
+                    import_origin,
+                )
             )
 
     def visit_FunctionDef(
@@ -240,15 +308,16 @@ class _CandidateCollector(ast.NodeVisitor):
                     "import_from",
                     alias,
                     alias.asname or alias.name,
-                    module=node.module,
-                    relative_level=node.level,
-                    imported_name=alias.name,
+                    FromImportOrigin(node.module, node.level, alias.name),
                 )
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self._binding(
-                "import", alias, alias.asname or alias.name.split(".")[0], module=alias.name
+                "import",
+                alias,
+                alias.asname or alias.name.split(".")[0],
+                ModuleImportOrigin(alias.name),
             )
 
     def visit_Global(self, node: ast.Global | ast.Nonlocal) -> None:
@@ -274,11 +343,9 @@ class _CandidateCollector(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Name) and node.func.id in self.aliases:
             self.calls.append(
-                {
-                    "local_name": node.func.id,
-                    **_position(node),
-                    "enclosing_definition": self._enclosing_definition(),
-                }
+                CallCandidate(
+                    node.func.id, node.lineno, node.col_offset, self._enclosing_definition()
+                )
             )
         self.generic_visit(node)
 
@@ -296,9 +363,10 @@ def _file_evidence(
         if alias.name == query.name
     ]
     imports = [
-        {"local_name": alias.asname or alias.name, **_position(alias)} for alias in selected_imports
+        MatchingImportSite(alias.asname or alias.name, alias.lineno, alias.col_offset)
+        for alias in selected_imports
     ]
-    collector = _CandidateCollector({site["local_name"] for site in imports}, set(selected_imports))
+    collector = _CandidateCollector({site.local_name for site in imports}, set(selected_imports))
     collector.visit(tree)
     return ParsedFileCallEvidence(
         source_identity,
