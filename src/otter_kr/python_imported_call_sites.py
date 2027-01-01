@@ -6,7 +6,7 @@ import ast
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from otter_kr.python_sources import collect_tracked_python_trees, is_repository_python_path
+from otter_kr.python_sources import collect_tracked_python_sources, is_repository_python_path
 
 _SITE_LIMIT = 16
 
@@ -227,10 +227,11 @@ def _file_evidence(tree: ast.Module, query: ImportedCallQuery) -> dict[str, obje
 def find_imported_call_sites(repository: Path, query: ImportedCallQuery) -> dict[str, object]:
     warnings: list[dict[str, str]] = []
     parsed = {
-        path: _file_evidence(tree, query)
-        for path, tree in collect_tracked_python_trees(
+        source.path: {"source": source.identity(), **_file_evidence(tree, query)}
+        for source in collect_tracked_python_sources(
             repository, None, warnings, target_paths=set(query.paths)
         )
+        if (tree := source.parse(warnings)) is not None
     }
     return {
         "report_version": "1",

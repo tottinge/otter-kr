@@ -1,4 +1,6 @@
 import asyncio
+from hashlib import sha256
+from pathlib import Path
 
 import pytest
 from fastmcp import Client
@@ -23,6 +25,114 @@ def query_for(root, **changes):
         "paths": ["caller.py"],
         **changes,
     }
+
+
+def test_call_evidence_identity_and_observations_use_one_capture_even_if_the_file_changes(
+    tmp_path, monkeypatch
+):
+    before = b"from billing.rules import price\nprice(1)\n"
+    after = b"from other.rules import price\nprice(2)\n"
+    caller = tmp_path / "caller.py"
+    caller.write_bytes(before)
+    git_repository(tmp_path, "caller.py")
+    read_bytes = Path.read_bytes
+    reads = []
+
+    def read_then_edit(path):
+        content = read_bytes(path)
+        if path == caller:
+            reads.append(content)
+            caller.write_bytes(after)
+        return content
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_edit)
+
+    report = invoke(query_for(tmp_path)).data
+
+    assert report["status"] == "ok", report
+    selected = report["data"]["files"][0]
+    assert selected["source"] == {
+        "path": "caller.py",
+        "byte_count": len(before),
+        "content_sha256": sha256(before).hexdigest(),
+    }
+    assert selected["call_candidates"]["sites"] == [
+        {
+            "local_name": "price",
+            "line": 2,
+            "column": 0,
+            "enclosing_definition": None,
+        }
+    ]
+    assert reads == [before]
+    assert read_bytes(caller) == after
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"], ids=["lf", "crlf", "cr"])
+def test_call_source_identity_uses_raw_utf8_bytes_before_parser_normalization(tmp_path, newline):
+    content = newline.join([b"# caf\xc3\xa9", b"from billing.rules import price", b"price(1)", b""])
+    (tmp_path / "caller.py").write_bytes(content)
+    git_repository(tmp_path, "caller.py")
+
+    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+
+    assert selected["source"] == {
+        "path": "caller.py",
+        "byte_count": len(content),
+        "content_sha256": sha256(content).hexdigest(),
+    }
+    assert selected["call_candidates"]["sites"][0]["line"] == 3
+
+
+def test_call_source_identity_is_repeatable_and_detects_byte_edits_without_syntax_changes(tmp_path):
+    content = b"from billing.rules import price\nprice(1)\n"
+    caller = tmp_path / "caller.py"
+    caller.write_bytes(content)
+    git_repository(tmp_path, "caller.py")
+
+    first = invoke(query_for(tmp_path)).data
+    repeated = invoke(query_for(tmp_path)).data
+    edited = content + b"# changed bytes only\n"
+    caller.write_bytes(edited)
+    changed = invoke(query_for(tmp_path)).data
+
+    assert repeated == first
+    old_row, new_row = first["data"]["files"][0], changed["data"]["files"][0]
+    for key in ("matching_imports", "call_candidates", "binding_sites", "scope_gaps"):
+        assert old_row[key] == new_row[key]
+    assert new_row["source"] == {
+        "path": "caller.py",
+        "byte_count": len(edited),
+        "content_sha256": sha256(edited).hexdigest(),
+    }
+    assert old_row["source"]["content_sha256"] != new_row["source"]["content_sha256"]
+
+
+def test_empty_parsed_file_has_identity_even_without_imports_or_candidates(tmp_path):
+    (tmp_path / "caller.py").write_bytes(b"")
+    git_repository(tmp_path, "caller.py")
+
+    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+
+    assert selected["status"] == "parsed"
+    assert selected["source"] == {
+        "path": "caller.py",
+        "byte_count": 0,
+        "content_sha256": sha256(b"").hexdigest(),
+    }
+    assert selected["call_candidates"] == {"site_count": 0, "truncated": False, "sites": []}
+
+
+def test_unreadable_tracked_file_does_not_get_an_invented_source_identity(tmp_path):
+    write_python(tmp_path, "caller.py", "pass\n")
+    git_repository(tmp_path, "caller.py")
+    (tmp_path / "caller.py").unlink()
+
+    data = invoke(query_for(tmp_path)).data["data"]
+
+    assert data["files"] == [{"path": "caller.py", "status": "not_parsed"}]
+    assert data["coverage"] == {"requested_files": 1, "parsed_files": 0}
+    assert data["warnings"][0]["code"] == "unreadable_file"
 
 
 @pytest.mark.parametrize("local_name,alias", [("quote", " as quote"), ("price", "")])
@@ -298,6 +408,10 @@ def test_maximum_file_scope_is_preserved_in_request_order(tmp_path):
 
     assert data["coverage"] == {"requested_files": 16, "parsed_files": 16}
     assert [row["path"] for row in data["files"]] == paths
+    assert [row["source"] for row in data["files"]] == [
+        {"path": path, "byte_count": 5, "content_sha256": sha256(b"pass\n").hexdigest()}
+        for path in paths
+    ]
 
 
 @pytest.mark.parametrize(
@@ -385,8 +499,6 @@ def test_valid_query_preserves_repository_failure(tmp_path):
 
 
 def test_unselected_sources_are_not_read(tmp_path, monkeypatch):
-    from pathlib import Path
-
     write_python(tmp_path, "caller.py", "pass\n")
     write_python(tmp_path, "other.py", "def nope(:\n")
     git_repository(tmp_path, "caller.py", "other.py")

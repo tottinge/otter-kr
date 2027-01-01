@@ -1,10 +1,73 @@
 """Behavioral protection for lexical function discovery, independent of stack representation."""
 
 import ast
+from pathlib import Path
 
 import pytest
 
-from otter_kr.python_sources import FunctionCollector
+from otter_kr.python_sources import (
+    FunctionCollector,
+    collect_tracked_python_sources,
+    collect_tracked_python_trees,
+)
+from tests.support import git_repository
+
+
+def test_source_capture_retains_raw_bytes_while_tree_projection_keeps_parse_warning_policy(
+    tmp_path,
+):
+    content = b"def nope(:\n"
+    (tmp_path / "broken.py").write_bytes(content)
+    git_repository(tmp_path, "broken.py")
+    capture_warnings = []
+
+    captures = list(collect_tracked_python_sources(tmp_path, None, capture_warnings))
+
+    assert [(source.path, source.content) for source in captures] == [("broken.py", content)]
+    assert capture_warnings == []
+    parse_warnings = []
+    assert list(collect_tracked_python_trees(tmp_path, None, parse_warnings)) == []
+    assert parse_warnings == [
+        {
+            "code": "invalid_python",
+            "path": "broken.py",
+            "message": "Syntax error at line 1, column 10: invalid syntax",
+        }
+    ]
+
+
+@pytest.mark.parametrize("collect", [collect_tracked_python_sources, collect_tracked_python_trees])
+@pytest.mark.parametrize("bounded", [False, True])
+def test_capture_and_tree_views_preserve_bounded_and_unbounded_read_failure_policy(
+    tmp_path, monkeypatch, collect, bounded
+):
+    target = tmp_path / "source.py"
+    target.write_bytes(b"pass\n")
+    git_repository(tmp_path, "source.py")
+    read_bytes = Path.read_bytes
+
+    def unreadable(path):
+        if path == target:
+            raise OSError("test-owned read failure")
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
+    warnings = []
+    target_paths = {"source.py"} if bounded else None
+
+    if bounded:
+        assert list(collect(tmp_path, None, warnings, target_paths=target_paths)) == []
+        assert warnings == [
+            {
+                "code": "unreadable_file",
+                "path": "source.py",
+                "message": "Could not read tracked file.",
+            }
+        ]
+    else:
+        with pytest.raises(OSError, match="test-owned read failure"):
+            list(collect(tmp_path, None, warnings, target_paths=target_paths))
+        assert warnings == []
 
 
 def test_empty_module_has_no_definitions():

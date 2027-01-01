@@ -42,13 +42,14 @@ def tracked_python_files(
     return (file_source or GitCliFileSource()).python_files(repository)
 
 
-def collect_tracked_python_trees(
+def collect_tracked_python_sources(
     repository: Path,
     file_source: TrackedFileSource | None,
     warnings: list[dict[str, str]],
     *,
     target_paths: set[str] | None = None,
-) -> Iterator[tuple[str, ast.Module]]:
+) -> Iterator[PythonSource]:
+    """Capture tracked bytes with the existing selection and read-error policy."""
     repository = repository.resolve()
     if not repository.is_dir():
         raise ValueError(f"Repository is not a directory: {repository}")
@@ -71,9 +72,22 @@ def collect_tracked_python_trees(
                 }
             )
             continue
+        yield source
+
+
+def collect_tracked_python_trees(
+    repository: Path,
+    file_source: TrackedFileSource | None,
+    warnings: list[dict[str, str]],
+    *,
+    target_paths: set[str] | None = None,
+) -> Iterator[tuple[str, ast.Module]]:
+    for source in collect_tracked_python_sources(
+        repository, file_source, warnings, target_paths=target_paths
+    ):
         tree = source.parse(warnings)
         if tree is not None:
-            yield relative, tree
+            yield source.path, tree
 
 
 def collect_tracked_functions(

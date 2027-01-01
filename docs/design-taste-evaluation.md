@@ -1124,3 +1124,94 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 12: identify incoming-call evidence by captured source bytes
+
+### Preflight and test list
+
+Slice 11 is committed as `a2e943c`; the workspace is clean and its exact state passed 1,639
+tests. The resumed focused incoming-call/source/class-profile baseline passes 91 checks. No
+support server is running or started. The two-file Otter review packet returned `Transport
+closed`; use bounded source, tests, and caller inspection for the missing evidence.
+
+Periodic obsolescence check, prompted by the user's request: trace recently edited profile,
+source, and snapshot entry points to production callers. `SnapshotSource.snapshot` is called
+by `SnapshotState.snapshot_function`, which the typed single-snapshot operation invokes;
+`profile_python_source` serves that live path as well as tests. Keep both. The tree collector
+has production consumers in profiles, imports, density, groups, duplicates, discriminations,
+external field rules, tests mapping, and literals. A tree-only view is still a needed contract.
+No obsolete method or test-only production mode is established in this bounded check.
+
+Consumer question: which exact bytes produced incoming-call observations that may be reused
+while code is changing? Add `source` to each parsed `python.imported_call_sites` file row,
+containing the existing `PythonSource.identity()` fields: relative path, byte count, SHA-256.
+The identity and AST must derive from one immutable capture. Never reopen the path to hash it.
+Unavailable/unparsed rows retain their current shape, without invented identity or counts.
+The report remains working-tree evidence, not an atomic multi-file/Git snapshot or an
+authenticity/runtime-target certificate. Source identity does not resolve a call's target.
+
+Scope: extract tracked-source capture/admission into `collect_tracked_python_sources`, yielding
+existing `PythonSource` values. Keep `collect_tracked_python_trees` as the parsed projection for
+its live callers, preserving its tuple shape, order, warning/read-error policy, and bounds.
+The incoming-call analyzer consumes captures, parses through the existing warning policy, and
+serializes observations plus identity. `PythonSource.parse` remains live; do not add a new
+parser mode or alternate return type. No selectors, tool schemas, or syntax admissions change.
+
+Beck test list: source identity and candidate observations survive a file edit after capture;
+single selected-file read; raw newline/UTF-8 byte identity; stable repeat queries and changed
+bytes; request order and empty candidate rows; unavailable/invalid/read-failure rows without
+identity; source-admission/warning parity for existing tree consumers. Existing expressions,
+binding/gap streams, and limits remain protected. No preparatory tidy is required. All planned
+paths are tracked; no untracked-file dispositions are needed.
+
+### Red, green, and representation review
+
+The focused one-capture test failed against unchanged production with `KeyError: 'source'`
+(1 failed). It edits the test-owned file immediately after its read and requires both syntax
+observations and identity to describe the original bytes. The minimal implementation extracts
+tracked-source capture, leaves the existing parsed projection in place, and composes identity
+with the incoming-call row. All 118 focused checks passed, followed by the complete 1,640-test
+suite (60.44 seconds). The additional 11 focused cases are green characterization, not additional
+claimed TDD red cycles. They protect raw UTF-8/newline bytes, repeatability, comment-only edits,
+empty parsed files, read failures, and the capture/tree views' warning policies. Existing unavailable
+row tests continue to reject invented source metadata. All 129 focused checks pass (6.18 seconds).
+
+Representation comparison: rereading paths to calculate a digest could identify different bytes
+from those parsed, while a return-shape flag on the tree collector would make callers select and
+interpret incompatible payloads. A parallel capture loop would duplicate file admission and
+read-error policy. Choose the existing immutable `PythonSource` as the phase product and one
+capture iterator, with the old tree projection retained for production consumers that need it.
+The incoming-call analyzer parses that same value and calls its existing identity method.
+
+Replacement accounting: move the old combined loop's read/admission responsibility to the
+capture owner; retain parsing/warning serialization in `PythonSource.parse`, and retain the old
+tree iterator's signature, tuple shape, order, and policy through delegation. Remove the old
+inlined read loop from that parsed view; do not retain a second implementation. Add one capture
+iterator and a source record per parsed row. No new parser API, source type, cache, include-source
+flag, syntax resolver, or second file read is introduced. This preserves provenance through a
+boundary that previously discarded it (Developed/Clear), while admission remains authoritative
+(Unique/Coherent/Easy). Hashing captured bytes is required new work; no overall Simple gain is
+claimed from extracting the loop or shortening an analyzer.
+
+Test refactor while green: parameterize newline and bounded/unbounded read-failure cases, keep
+expected identities based on explicit raw fixture bytes, and remove a local `Path` import now
+obviated by the shared module import. Do not call production identity code to generate expected
+answers or add tests for private delegation. The first read-race counterexample remains intact.
+
+Scoped post-slice review covers selected-file admission, raw-byte capture, parser warning policy,
+legacy tree/function consumers, incoming-call shape/order/bounds, unavailable rows, and snapshot
+source ownership. The obsolescence check confirms both capture consumers are production-used;
+the old tree view and single-snapshot/profile chain remain live. No dead production entry point
+or mode is established, and no further required follow-up was found. The redundant test import
+is removed. This is the implementing agent's bounded review, not a whole-repository dead-code
+proof or an independent reviewer trial.
+
+Untracked-file dispositions: none; all seven changed paths were already tracked. No support
+server was started. Final full-state verification commands (results accompany staged review):
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-incoming-provenance-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```

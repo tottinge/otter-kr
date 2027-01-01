@@ -35,7 +35,7 @@ make design judgments.
 | Function/class profiles (KR-058) | Exact and batch profiles, class fields/methods, bounded control/access/call/return/annotation sites, ordinary and annotated assignments, and raw receiver attributes | Select further assignment forms or another missing observation from a consumer question; syntax does not establish dataflow or enforced type guarantees |
 | Semantic-analysis evidence (KR-042b, KR-055, KR-056, KR-059) | Clusters, external field rules, annotation density, lifecycle and existing carrier guards | Extend one observable rule or relationship shape when a consumer question demonstrates the gap |
 | Consumer validation | General dogfooding and regression corpus | Independent reviewer/provider-effect trials remain open |
-| Incoming call syntax | Bounded explicit from-imports, alias call candidates, binding observations, and excluded-scope locations for selected files | Qualified module calls and additional syntax scopes need separately bounded admissions; no runtime target resolution is claimed |
+| Incoming call syntax | Bounded from-imports, alias call candidates, bindings, and excluded-scope locations, with per-file captured-byte identity | Qualified module calls and additional syntax scopes need separately bounded admissions; content identity is not runtime target resolution or an atomic snapshot |
 
 `python_design_snapshot`
 captures one exact function from a tracked working-tree file or a regular blob at a resolved

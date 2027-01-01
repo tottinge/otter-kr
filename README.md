@@ -72,6 +72,12 @@ candidates or binding sites never proves absence of callers or shadowing.
 have no invented zero counts. Inspect warnings and unavailable rows even with a top-level `ok`.
 Only selected tracked regular Python sources are read. Evidence uses working-tree source;
 it is not an atomic multi-file or historical snapshot.
+Each parsed row includes `source` with its relative `path`, raw `byte_count`, and
+`content_sha256`. The identity and syntax observations derive from one captured byte sequence;
+the file is not reopened to hash it. Newline/text normalization for parsing does not change the
+reported raw-byte identity. Parsed files without matching candidates still have source identity;
+`not_parsed` rows do not. This supports checking whether reused evidence still refers to the same
+bytes, without certifying a Git revision, authenticity, name resolution, or runtime call targets.
 
 ### Source-identified design-state snapshots
 
