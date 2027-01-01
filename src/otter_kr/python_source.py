@@ -4,8 +4,18 @@ from __future__ import annotations
 
 import ast
 import hashlib
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True, slots=True)
+class SourceIdentity:
+    path: str
+    byte_count: int
+    content_sha256: str
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,12 +28,10 @@ class PythonSource:
         """Capture bytes without imposing a caller's file-admission or error policy."""
         return cls(relative_path, path.read_bytes())
 
-    def identity(self) -> dict[str, object]:
-        return {
-            "path": self.path,
-            "byte_count": len(self.content),
-            "content_sha256": hashlib.sha256(self.content).hexdigest(),
-        }
+    def identity(self) -> SourceIdentity:
+        return SourceIdentity(
+            self.path, len(self.content), hashlib.sha256(self.content).hexdigest()
+        )
 
     def parsed(self) -> ParsedPythonSource:
         """Retain text and AST together, propagating native decode/syntax errors."""

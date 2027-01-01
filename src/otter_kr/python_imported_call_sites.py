@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import MappingProxyType
+from typing import ClassVar
 
+from otter_kr.python_source import SourceIdentity
 from otter_kr.python_sources import collect_tracked_python_sources, is_repository_python_path
 
 _SITE_LIMIT = 16
@@ -34,13 +38,92 @@ def _position(node: ast.AST) -> dict[str, int]:
     return {"line": node.lineno, "column": node.col_offset}
 
 
-def _bounded(sites: list[dict]) -> dict[str, object]:
-    ordered = sorted(sites, key=lambda site: (site["line"], site["column"]))
-    return {
-        "site_count": len(ordered),
-        "truncated": len(ordered) > _SITE_LIMIT,
-        "sites": ordered[:_SITE_LIMIT],
-    }
+@dataclass(frozen=True, slots=True)
+class ObservationSites:
+    site_count: int
+    sites: tuple[dict, ...]
+
+    @classmethod
+    def bounded(cls, sites: list[dict]) -> ObservationSites:
+        ordered = sorted(sites, key=lambda site: (site["line"], site["column"]))
+        return cls(len(ordered), tuple(ordered[:_SITE_LIMIT]))
+
+    @property
+    def truncated(self) -> bool:
+        return self.site_count > len(self.sites)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "site_count": self.site_count,
+            "truncated": self.truncated,
+            "sites": list(self.sites),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedFileCallEvidence:
+    source_identity: SourceIdentity
+    matching_imports: ObservationSites
+    call_candidates: ObservationSites
+    binding_sites: ObservationSites
+    scope_gaps: ObservationSites
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "path": self.source_identity.path,
+            "status": "parsed",
+            "source": self.source_identity.to_dict(),
+            "matching_imports": self.matching_imports.to_dict(),
+            "call_candidates": self.call_candidates.to_dict(),
+            "binding_sites": self.binding_sites.to_dict(),
+            "scope_gaps": self.scope_gaps.to_dict(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class UnparsedFileCallEvidence:
+    path: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {"path": self.path, "status": "not_parsed"}
+
+
+@dataclass(frozen=True, slots=True)
+class ImportedCallReport:
+    files: Mapping[str, ParsedFileCallEvidence | UnparsedFileCallEvidence]
+    warnings: tuple[dict[str, str], ...]
+    limitations: ClassVar[tuple[str, ...]] = (
+        "absolute_module_body_from_imports_only",
+        "direct_name_calls_only",
+        "signatures_lambdas_comprehensions_not_analyzed",
+        "syntactic_enclosures_not_resolved_namespaces",
+        "no_name_lookup_or_runtime_target_resolution",
+        "absence_is_not_proof_of_no_callers",
+    )
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "files", MappingProxyType(dict(self.files)))
+
+    @property
+    def requested_files(self) -> int:
+        return len(self.files)
+
+    @property
+    def parsed_files(self) -> int:
+        return sum(isinstance(evidence, ParsedFileCallEvidence) for evidence in self.files.values())
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "report_version": "1",
+            "language": "python",
+            "limitations": list(self.limitations),
+            "coverage": {
+                "requested_files": self.requested_files,
+                "parsed_files": self.parsed_files,
+            },
+            "files": [evidence.to_dict() for evidence in self.files.values()],
+            "warnings": list(self.warnings),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,7 +283,9 @@ class _CandidateCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _file_evidence(tree: ast.Module, query: ImportedCallQuery) -> dict[str, object]:
+def _file_evidence(
+    tree: ast.Module, query: ImportedCallQuery, source_identity: SourceIdentity
+) -> ParsedFileCallEvidence:
     selected_imports = [
         alias
         for statement in tree.body
@@ -215,38 +300,25 @@ def _file_evidence(tree: ast.Module, query: ImportedCallQuery) -> dict[str, obje
     ]
     collector = _CandidateCollector({site["local_name"] for site in imports}, set(selected_imports))
     collector.visit(tree)
-    return {
-        "status": "parsed",
-        "matching_imports": _bounded(imports),
-        "call_candidates": _bounded(collector.calls),
-        "binding_sites": _bounded(collector.bindings),
-        "scope_gaps": _bounded(collector.gaps),
-    }
+    return ParsedFileCallEvidence(
+        source_identity,
+        ObservationSites.bounded(imports),
+        ObservationSites.bounded(collector.calls),
+        ObservationSites.bounded(collector.bindings),
+        ObservationSites.bounded(collector.gaps),
+    )
 
 
-def find_imported_call_sites(repository: Path, query: ImportedCallQuery) -> dict[str, object]:
+def find_imported_call_sites(repository: Path, query: ImportedCallQuery) -> ImportedCallReport:
     warnings: list[dict[str, str]] = []
     parsed = {
-        source.path: {"source": source.identity(), **_file_evidence(tree, query)}
+        source.path: _file_evidence(tree, query, source.identity())
         for source in collect_tracked_python_sources(
             repository, None, warnings, target_paths=set(query.paths)
         )
         if (tree := source.parse(warnings)) is not None
     }
-    return {
-        "report_version": "1",
-        "language": "python",
-        "limitations": [
-            "absolute_module_body_from_imports_only",
-            "direct_name_calls_only",
-            "signatures_lambdas_comprehensions_not_analyzed",
-            "syntactic_enclosures_not_resolved_namespaces",
-            "no_name_lookup_or_runtime_target_resolution",
-            "absence_is_not_proof_of_no_callers",
-        ],
-        "coverage": {"requested_files": len(query.paths), "parsed_files": len(parsed)},
-        "files": [
-            {"path": path, **parsed.get(path, {"status": "not_parsed"})} for path in query.paths
-        ],
-        "warnings": sorted(warnings, key=lambda warning: (warning["path"], warning["code"])),
-    }
+    return ImportedCallReport(
+        {path: parsed.get(path, UnparsedFileCallEvidence(path)) for path in query.paths},
+        tuple(sorted(warnings, key=lambda warning: (warning["path"], warning["code"]))),
+    )

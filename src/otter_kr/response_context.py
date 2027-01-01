@@ -30,8 +30,8 @@ class ResponseContext:
             },
         )
 
-    def success(self, data: object) -> dict[str, object]:
-        return EvidenceEnvelope(self.operation, self.query, data).to_dict()
+    def success(self, evidence: object) -> dict[str, object]:
+        return EvidenceEnvelope(self.operation, self.query, evidence).to_dict()
 
     def reject(self, code: str, message: str, **details: object) -> dict[str, object]:
         return {

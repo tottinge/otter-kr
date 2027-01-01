@@ -8,7 +8,7 @@ from typing import Any
 class EvidenceEnvelope:
     operation: str
     query: dict[str, object]
-    data: Any
+    evidence: Any
     schema_version: str = "1"
 
     def to_dict(self) -> dict[str, object]:
@@ -17,5 +17,5 @@ class EvidenceEnvelope:
             "status": "ok",
             "operation": self.operation,
             "query": self.query,
-            "data": self.data,
+            "data": self.evidence,
         }

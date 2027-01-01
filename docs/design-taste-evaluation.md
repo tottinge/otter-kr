@@ -1215,3 +1215,106 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cachep
 .venv/bin/python -m ruff format --check --no-cache .
 git diff --check
 ```
+
+## Slice 13: named incoming-call evidence values
+
+Preflight: preserve the incoming-call MCP response exactly while replacing root/file/stream
+dictionary navigation with role-bearing values. This is characterization and green refactoring,
+not a new feature or a claimed red/green cycle. The smallest promise is unchanged source identity,
+observations, unavailable rows, request order, limits, warnings, and envelope serialization.
+Direct production callers: the operation registry consumes `find_imported_call_sites` through the
+server's existing `to_dict` boundary; `SnapshotSource.metadata` is the other caller of
+`PythonSource.identity`. Both callers must migrate with the representation. Domain tests will use
+path-keyed files and named attributes; an independent whole-envelope characterization keeps the
+transport contract explicit. No runtime target inference is added.
+
+The approved provenance slice is committed as `7002cc1`. The workspace was clean before this
+slice. Otter's native transport was unavailable for the bounded review packet; the fallback was
+bounded source/caller/test inspection. No additional support server is started.
+
+### Supporting repair preflight: exact early Unix history bounds
+
+The first full run had five history failures (1,647 passed); those five passed immediately
+in isolation. A second full run outside the sandbox had three history failures (1,649 passed).
+Git 2.98.0 resolves `--since=@1` and `--since=@123` to now, but `--since=@1 +0000` to timestamp 1.
+The preceding sandbox explanation was insufficient. This baseline defect makes same-second
+fixture histories disappear nondeterministically. The batch is explicitly broadened to include
+this small supporting correctness repair rather than hiding failures or claiming a green state.
+
+Scope/direct callers: `GitCliHistory.commit_metadata` and `commit_file_changes` construct the
+same Unix lower bound for all history collectors. Admit no new operation: preserve exact positive
+Unix-second query meaning, including small timestamps. Add an old dated fixture for both public
+readers and run it unchanged before adjusting the two CLI arguments. Existing runner contracts
+will document the explicit UTC offset. No new date parser, mode, or timestamp abstraction.
+
+Green refactoring scope refinement: rename the envelope's Python member, response-success
+parameter, and the two server success-result locals from `data` to `evidence`. Direct callers
+are positional, and the envelope/dispatch characterization remains green (26 passed). The public
+JSON key stays `data`; no schema or external keyword-call migration is claimed. This puts the
+role name at the actual transport owner rather than only improving test-local names.
+
+### Evidence and resulting representation
+
+The new independent whole-envelope characterization passed against unchanged production as part
+of 160 focused checks (9.27 seconds); there is no claimed red for the representation change.
+The Git repair has separate genuine red evidence: all four old-commit cases failed with empty
+histories before production edits. Adding the UTC offset to both existing Git lower-bound
+arguments restored those checks, 89 focused checks, and the complete 1,656-test suite (65.21
+seconds). The regression was strengthened while green with a second fixture at Unix second 60:
+queries since 1 include both commits, while queries since 123 exclude the earlier commit.
+
+Test refactoring while green: domain tests now call the analyzer and select `report.files[path]`,
+then access named source identity and observation streams. Preserve the capture/edit race,
+raw-byte expectations, independent literal observations, ordering, and independent stream bounds.
+Keep native validation, repository rejection, discovery, and the whole response contract at the
+MCP boundary. No generic dictionary navigator or production convenience API exists only for tests.
+After this refactoring and the transport-role renames, all 215 focused checks pass (9.72 seconds).
+Final complete-state verification results accompany the staged review.
+
+Replacement accounting:
+
+| Incumbent mechanism | Resulting owner |
+| --- | --- |
+| Source metadata dictionary shared between two consumers | `SourceIdentity`, serialized by each transport owner |
+| `_bounded` helper producing count/flag/list dictionaries | `ObservationSites.bounded`, with truncation derived from count and retained sites |
+| Optional parsed-row fields and status dictionaries | Distinct parsed and unparsed file evidence values |
+| Root dictionary with separately assembled coverage and file list | `ImportedCallReport`, path-keyed files, derived coverage, ordered wire projection |
+| Domain tests navigating envelope/file-list offsets | Named report/file/stream access; wire layout checked at its boundary |
+| Python members and locals named `data` at success construction | `evidence`; the existing JSON spelling remains compatible |
+
+A renamed local or test dictionary accessor would leave the graph's shape and missing-field
+assumptions distributed. A generic dot-dictionary adapter would disguise that protocol. Choose
+values that own actual construction/projection decisions, using the existing server serialization
+hook. No second envelope adapter, report registry, resolver, schema migration, or dependency is
+introduced. New declarations and serializer methods replace existing dictionary construction;
+they are not merely wrappers around the old root/file graph. All new methods have production
+callers. Clear/Developed improve through role names and explicit outcomes; Unique/Easy improve
+through derived coverage and ownership of projections. The representation adds named vocabulary
+and a mapping copy; it does not establish a net reduction in operators or execution paths, so
+no unsupported overall Simple gain is claimed.
+
+Scoped post-slice review covers the changed analyzer, its operation registration/serialization,
+source identity's snapshot caller, sibling capture/tree views, unavailable-file and warning
+policies, stream limits, and both Git history readers. Remove the obviated `_bounded` dictionary
+helper; no references or parallel implementation remain in this analyzer. Retain the production-used
+capture/tree views and snapshot/profile chain. The success envelope has no remaining Python field
+or local named `data` in its changed construction path. No additional required fix or established
+test-only production method was found. This is a bounded implementing-agent review, not a
+whole-repository dead-code proof.
+
+Remaining boundary: individual observation and warning records are still dictionaries; nested
+syntactic enclosure records remain there too. The new frozen containers are not a claim of deep
+immutability. Extending named representations to those records or sibling profile reports is a
+possible subsequent slice, not silently included here. Otter still supplies observations only;
+virtue assessments and refactoring choices above are the implementing agent's judgments.
+
+Untracked-file dispositions: none; all eleven changed paths were already tracked. No additional
+support server was launched. The existing support process is stopped and the process table
+checked before entering the commit protocol. Verification commands for the final exact state:
+
+```shell
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts= -q -p no:cacheprovider --basetemp=/private/tmp/otter-kr-named-evidence-final
+.venv/bin/python -m ruff check --no-cache .
+.venv/bin/python -m ruff format --check --no-cache .
+git diff --check
+```

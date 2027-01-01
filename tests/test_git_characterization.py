@@ -11,10 +11,10 @@ from otter_kr.git_ports import CommitHistoryQuery, CommitPatchRequest
 from otter_kr.git_topic import describe_topic_commit
 
 
-def _commit(repository: Path, message: str) -> str:
+def _commit(repository: Path, message: str, *, date: str = "2099-01-01T00:00:00Z") -> str:
     fixture_environment = os.environ | {
-        "GIT_AUTHOR_DATE": "2099-01-01T00:00:00Z",
-        "GIT_COMMITTER_DATE": "2099-01-01T00:00:00Z",
+        "GIT_AUTHOR_DATE": date,
+        "GIT_COMMITTER_DATE": date,
     }
     subprocess.run(["git", "-C", str(repository), "add", "."], check=True)
     subprocess.run(
@@ -47,6 +47,24 @@ def _repository(tmp_path: Path) -> Path:
     repository.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(repository)], check=True)
     return repository
+
+
+@pytest.mark.parametrize("since_unix_time,expected_count", [(1, 2), (123, 1)])
+@pytest.mark.parametrize(
+    "read_history", [GitCliHistory.commit_metadata, GitCliHistory.commit_file_changes]
+)
+def test_early_unix_bounds_include_old_commits_instead_of_resolving_to_now(
+    tmp_path, since_unix_time, expected_count, read_history
+):
+    repository = _repository(tmp_path)
+    (repository / "a.py").write_text("a = 1\n", encoding="utf-8")
+    _commit(repository, "early change", date="1970-01-01T00:01:00Z")
+    (repository / "a.py").write_text("a = 2\n", encoding="utf-8")
+    _commit(repository, "old change", date="2000-01-01T00:00:00Z")
+
+    history = read_history(GitCliHistory(), repository, CommitHistoryQuery(2, since_unix_time))
+
+    assert len(history) == expected_count
 
 
 def test_planted_two_file_change_and_rename_have_independent_git_oracles(tmp_path: Path) -> None:

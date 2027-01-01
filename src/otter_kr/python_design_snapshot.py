@@ -46,7 +46,7 @@ class SnapshotSource:
         return {
             "repository_root": str(self.repository_root),
             **self.provenance,
-            **self.source.identity(),
+            **self.source.identity().to_dict(),
         }
 
     def snapshot(self, qualified_name: str) -> dict[str, object]:

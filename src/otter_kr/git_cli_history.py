@@ -81,7 +81,7 @@ class GitCliHistory(
             f"--format={_LOG_FORMAT}",
             "--date-order",
             f"--max-count={query.limit + 1}",
-            f"--since=@{query.since_unix_time}",
+            f"--since=@{query.since_unix_time} +0000",
             tip,
             *(_with_path_separator(path_args)),
         )
@@ -191,7 +191,7 @@ class GitCliHistory(
             "--format=%H%x00%ct%x00",
             "--date-order",
             f"--max-count={query.limit + 1}",
-            f"--since=@{query.since_unix_time}",
+            f"--since=@{query.since_unix_time} +0000",
             tip,
             *(_with_path_separator(path_args)),
         )

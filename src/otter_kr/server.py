@@ -100,10 +100,10 @@ from otter_kr.seed_evidence import project_python_neighborhood
 def _compare_supplied_reports(definition: OperationDefinition, _research, **reports) -> dict:
     response = ResponseContext(definition.operation, {})
     try:
-        data = definition.analyzer(**reports)
+        evidence = definition.analyzer(**reports)
     except SnapshotComparisonError as error:
         return response.reject(**error.to_dict())
-    return response.success(data)
+    return response.success(evidence)
 
 
 def _measure_structure(definition: OperationDefinition, _research, **query) -> dict:
@@ -1266,8 +1266,8 @@ def _execute_operation(
     except GitFileSourceError as error:
         return response.access_failure(error)
 
-    data = report.to_dict() if hasattr(report, "to_dict") else report
-    return response.success(data)
+    evidence = report.to_dict() if hasattr(report, "to_dict") else report
+    return response.success(evidence)
 
 
 def _run_bounded(

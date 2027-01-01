@@ -5,6 +5,12 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
+from otter_kr.python_imported_call_sites import (
+    ImportedCallQuery,
+    UnparsedFileCallEvidence,
+    find_imported_call_sites,
+)
+from otter_kr.python_source import SourceIdentity
 from otter_kr.server import create_server
 from tests.support import git_repository, write_python
 
@@ -17,6 +23,10 @@ def invoke(arguments, tool="python_imported_call_sites"):
     return asyncio.run(call())
 
 
+def analyze(root, *, paths=("caller.py",)):
+    return find_imported_call_sites(root, ImportedCallQuery("billing.rules", "price", tuple(paths)))
+
+
 def query_for(root, **changes):
     return {
         "repository_root": str(root),
@@ -24,6 +34,67 @@ def query_for(root, **changes):
         "name": "price",
         "paths": ["caller.py"],
         **changes,
+    }
+
+
+def test_incoming_call_wire_contract_preserves_parsed_and_unavailable_rows(tmp_path):
+    content = b"from billing.rules import price\nprice(1)\n"
+    (tmp_path / "caller.py").write_bytes(content)
+    git_repository(tmp_path, "caller.py")
+    query = query_for(tmp_path, paths=["missing.py", "caller.py"])
+
+    response = invoke(query).data
+
+    assert response == {
+        "schema_version": "1",
+        "status": "ok",
+        "operation": "python.imported_call_sites",
+        "query": query,
+        "data": {
+            "report_version": "1",
+            "language": "python",
+            "limitations": [
+                "absolute_module_body_from_imports_only",
+                "direct_name_calls_only",
+                "signatures_lambdas_comprehensions_not_analyzed",
+                "syntactic_enclosures_not_resolved_namespaces",
+                "no_name_lookup_or_runtime_target_resolution",
+                "absence_is_not_proof_of_no_callers",
+            ],
+            "coverage": {"requested_files": 2, "parsed_files": 1},
+            "files": [
+                {"path": "missing.py", "status": "not_parsed"},
+                {
+                    "path": "caller.py",
+                    "status": "parsed",
+                    "source": {
+                        "path": "caller.py",
+                        "byte_count": len(content),
+                        "content_sha256": sha256(content).hexdigest(),
+                    },
+                    "matching_imports": {
+                        "site_count": 1,
+                        "truncated": False,
+                        "sites": [{"local_name": "price", "line": 1, "column": 26}],
+                    },
+                    "call_candidates": {
+                        "site_count": 1,
+                        "truncated": False,
+                        "sites": [
+                            {
+                                "local_name": "price",
+                                "line": 2,
+                                "column": 0,
+                                "enclosing_definition": None,
+                            }
+                        ],
+                    },
+                    "binding_sites": {"site_count": 0, "truncated": False, "sites": []},
+                    "scope_gaps": {"site_count": 0, "truncated": False, "sites": []},
+                },
+            ],
+            "warnings": [],
+        },
     }
 
 
@@ -47,16 +118,13 @@ def test_call_evidence_identity_and_observations_use_one_capture_even_if_the_fil
 
     monkeypatch.setattr(Path, "read_bytes", read_then_edit)
 
-    report = invoke(query_for(tmp_path)).data
+    report = analyze(tmp_path)
 
-    assert report["status"] == "ok", report
-    selected = report["data"]["files"][0]
-    assert selected["source"] == {
-        "path": "caller.py",
-        "byte_count": len(before),
-        "content_sha256": sha256(before).hexdigest(),
-    }
-    assert selected["call_candidates"]["sites"] == [
+    file_evidence = report.files["caller.py"]
+    assert file_evidence.source_identity == SourceIdentity(
+        "caller.py", len(before), sha256(before).hexdigest()
+    )
+    assert list(file_evidence.call_candidates.sites) == [
         {
             "local_name": "price",
             "line": 2,
@@ -74,14 +142,12 @@ def test_call_source_identity_uses_raw_utf8_bytes_before_parser_normalization(tm
     (tmp_path / "caller.py").write_bytes(content)
     git_repository(tmp_path, "caller.py")
 
-    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+    file_evidence = analyze(tmp_path).files["caller.py"]
 
-    assert selected["source"] == {
-        "path": "caller.py",
-        "byte_count": len(content),
-        "content_sha256": sha256(content).hexdigest(),
-    }
-    assert selected["call_candidates"]["sites"][0]["line"] == 3
+    assert file_evidence.source_identity == SourceIdentity(
+        "caller.py", len(content), sha256(content).hexdigest()
+    )
+    assert file_evidence.call_candidates.sites[0]["line"] == 3
 
 
 def test_call_source_identity_is_repeatable_and_detects_byte_edits_without_syntax_changes(tmp_path):
@@ -90,37 +156,39 @@ def test_call_source_identity_is_repeatable_and_detects_byte_edits_without_synta
     caller.write_bytes(content)
     git_repository(tmp_path, "caller.py")
 
-    first = invoke(query_for(tmp_path)).data
-    repeated = invoke(query_for(tmp_path)).data
+    first = analyze(tmp_path)
+    repeated = analyze(tmp_path)
     edited = content + b"# changed bytes only\n"
     caller.write_bytes(edited)
-    changed = invoke(query_for(tmp_path)).data
+    changed = analyze(tmp_path)
 
     assert repeated == first
-    old_row, new_row = first["data"]["files"][0], changed["data"]["files"][0]
-    for key in ("matching_imports", "call_candidates", "binding_sites", "scope_gaps"):
-        assert old_row[key] == new_row[key]
-    assert new_row["source"] == {
-        "path": "caller.py",
-        "byte_count": len(edited),
-        "content_sha256": sha256(edited).hexdigest(),
-    }
-    assert old_row["source"]["content_sha256"] != new_row["source"]["content_sha256"]
+    original_evidence, edited_evidence = first.files["caller.py"], changed.files["caller.py"]
+    assert original_evidence.matching_imports == edited_evidence.matching_imports
+    assert original_evidence.call_candidates == edited_evidence.call_candidates
+    assert original_evidence.binding_sites == edited_evidence.binding_sites
+    assert original_evidence.scope_gaps == edited_evidence.scope_gaps
+    assert edited_evidence.source_identity == SourceIdentity(
+        "caller.py", len(edited), sha256(edited).hexdigest()
+    )
+    assert (
+        original_evidence.source_identity.content_sha256
+        != edited_evidence.source_identity.content_sha256
+    )
 
 
 def test_empty_parsed_file_has_identity_even_without_imports_or_candidates(tmp_path):
     (tmp_path / "caller.py").write_bytes(b"")
     git_repository(tmp_path, "caller.py")
 
-    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+    file_evidence = analyze(tmp_path).files["caller.py"]
 
-    assert selected["status"] == "parsed"
-    assert selected["source"] == {
-        "path": "caller.py",
-        "byte_count": 0,
-        "content_sha256": sha256(b"").hexdigest(),
+    assert file_evidence.source_identity == SourceIdentity("caller.py", 0, sha256(b"").hexdigest())
+    assert file_evidence.call_candidates.to_dict() == {
+        "site_count": 0,
+        "truncated": False,
+        "sites": [],
     }
-    assert selected["call_candidates"] == {"site_count": 0, "truncated": False, "sites": []}
 
 
 def test_unreadable_tracked_file_does_not_get_an_invented_source_identity(tmp_path):
@@ -128,11 +196,12 @@ def test_unreadable_tracked_file_does_not_get_an_invented_source_identity(tmp_pa
     git_repository(tmp_path, "caller.py")
     (tmp_path / "caller.py").unlink()
 
-    data = invoke(query_for(tmp_path)).data["data"]
+    report = analyze(tmp_path)
 
-    assert data["files"] == [{"path": "caller.py", "status": "not_parsed"}]
-    assert data["coverage"] == {"requested_files": 1, "parsed_files": 0}
-    assert data["warnings"][0]["code"] == "unreadable_file"
+    assert report.files == {"caller.py": UnparsedFileCallEvidence("caller.py")}
+    assert report.requested_files == 1
+    assert report.parsed_files == 0
+    assert report.warnings[0]["code"] == "unreadable_file"
 
 
 @pytest.mark.parametrize("local_name,alias", [("quote", " as quote"), ("price", "")])
@@ -145,32 +214,18 @@ def test_imported_alias_call_has_its_import_and_enclosing_definition(tmp_path, l
         f"    return {local_name}(amount)\n",
     )
     git_repository(tmp_path, "caller.py")
-    query = {
-        "repository_root": str(tmp_path),
-        "module": "billing.rules",
-        "name": "price",
-        "paths": ["caller.py"],
-    }
+    report = analyze(tmp_path)
 
-    result = invoke(query)
-
-    assert not result.is_error, result.content
-    response = result.data
-    assert response["status"] == "ok"
-    assert response["operation"] == "python.imported_call_sites"
-    assert response["query"] == query
-    data = response["data"]
-    assert data["report_version"] == "1"
-    assert data["coverage"] == {"requested_files": 1, "parsed_files": 1}
-    selected = data["files"][0]
-    assert selected["path"] == "caller.py"
-    assert selected["status"] == "parsed"
-    assert selected["matching_imports"] == {
+    assert report.requested_files == 1
+    assert report.parsed_files == 1
+    file_evidence = report.files["caller.py"]
+    assert file_evidence.source_identity.path == "caller.py"
+    assert file_evidence.matching_imports.to_dict() == {
         "site_count": 1,
         "truncated": False,
         "sites": [{"local_name": local_name, "line": 1, "column": 26}],
     }
-    assert selected["call_candidates"] == {
+    assert file_evidence.call_candidates.to_dict() == {
         "site_count": 1,
         "truncated": False,
         "sites": [
@@ -187,8 +242,12 @@ def test_imported_alias_call_has_its_import_and_enclosing_definition(tmp_path, l
             },
         ],
     }
-    assert selected["binding_sites"] == {"site_count": 0, "truncated": False, "sites": []}
-    assert data["warnings"] == []
+    assert file_evidence.binding_sites.to_dict() == {
+        "site_count": 0,
+        "truncated": False,
+        "sites": [],
+    }
+    assert report.warnings == ()
 
 
 @pytest.mark.parametrize(
@@ -214,19 +273,11 @@ def test_candidate_spelling_keeps_binding_observations_instead_of_resolving_call
     write_python(tmp_path, "caller.py", "from billing.rules import price as quote\n" + body)
     git_repository(tmp_path, "caller.py")
 
-    response = invoke(
-        {
-            "repository_root": str(tmp_path),
-            "module": "billing.rules",
-            "name": "price",
-            "paths": ["caller.py"],
-        }
-    ).data
+    report = analyze(tmp_path)
 
-    assert response["status"] == "ok"
-    selected = response["data"]["files"][0]
-    assert selected["call_candidates"]["site_count"] == 1
-    bindings = selected["binding_sites"]["sites"]
+    file_evidence = report.files["caller.py"]
+    assert file_evidence.call_candidates.site_count == 1
+    bindings = file_evidence.binding_sites.sites
     assert len(bindings) == 1
     assert bindings[0]["kind"] == kind
     assert bindings[0]["local_name"] == "quote"
@@ -277,19 +328,12 @@ def test_unsupported_contexts_are_gaps_instead_of_direct_call_candidates(
     write_python(tmp_path, "caller.py", "from billing.rules import price as quote\n" + body)
     git_repository(tmp_path, "caller.py")
 
-    response = invoke(
-        {
-            "repository_root": str(tmp_path),
-            "module": "billing.rules",
-            "name": "price",
-            "paths": ["caller.py"],
-        }
-    ).data
+    report = analyze(tmp_path)
 
-    selected = response["data"]["files"][0]
-    assert selected["call_candidates"]["site_count"] == 0
-    assert selected["scope_gaps"]["site_count"] == 1
-    gap = selected["scope_gaps"]["sites"][0]
+    file_evidence = report.files["caller.py"]
+    assert file_evidence.call_candidates.site_count == 0
+    assert file_evidence.scope_gaps.site_count == 1
+    gap = file_evidence.scope_gaps.sites[0]
     assert gap["kind"] == kind
     assert gap["reason"] == reason
     assert gap["enclosing_definition"]["qualified_name"] == enclosing
@@ -305,14 +349,18 @@ def test_each_stream_has_its_own_total_and_source_ordered_limit(tmp_path, count,
     write_python(tmp_path, "caller.py", source)
     git_repository(tmp_path, "caller.py")
 
-    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+    file_evidence = analyze(tmp_path).files["caller.py"]
 
-    for name in ("matching_imports", "call_candidates", "binding_sites", "scope_gaps"):
-        stream = selected[name]
-        assert stream["site_count"] == count
-        assert stream["truncated"] is truncated
-        assert len(stream["sites"]) == shown
-        locations = [(site["line"], site["column"]) for site in stream["sites"]]
+    for stream in (
+        file_evidence.matching_imports,
+        file_evidence.call_candidates,
+        file_evidence.binding_sites,
+        file_evidence.scope_gaps,
+    ):
+        assert stream.site_count == count
+        assert stream.truncated is truncated
+        assert len(stream.sites) == shown
+        locations = [(site["line"], site["column"]) for site in stream.sites]
         assert locations == sorted(locations)
 
 
@@ -321,11 +369,11 @@ def test_import_display_limit_does_not_limit_alias_selection(tmp_path):
     write_python(tmp_path, "caller.py", source + "quote_16()\n")
     git_repository(tmp_path, "caller.py")
 
-    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+    file_evidence = analyze(tmp_path).files["caller.py"]
 
-    assert selected["matching_imports"]["truncated"] is True
-    assert selected["call_candidates"]["site_count"] == 1
-    assert selected["call_candidates"]["sites"][0]["local_name"] == "quote_16"
+    assert file_evidence.matching_imports.truncated is True
+    assert file_evidence.call_candidates.site_count == 1
+    assert file_evidence.call_candidates.sites[0]["local_name"] == "quote_16"
 
 
 def test_lexical_definitions_and_nonlocal_declarations_keep_their_source_provenance(tmp_path):
@@ -342,9 +390,9 @@ def test_lexical_definitions_and_nonlocal_declarations_keep_their_source_provena
     )
     git_repository(tmp_path, "caller.py")
 
-    selected = invoke(query_for(tmp_path)).data["data"]["files"][0]
+    file_evidence = analyze(tmp_path).files["caller.py"]
 
-    assert selected["call_candidates"]["sites"][0]["enclosing_definition"] == {
+    assert file_evidence.call_candidates.sites[0]["enclosing_definition"] == {
         "kind": "function",
         "qualified_name": "Preview.outer.inner",
         "line": 5,
@@ -352,7 +400,7 @@ def test_lexical_definitions_and_nonlocal_declarations_keep_their_source_provena
     }
     assert [
         (site["kind"], site["enclosing_definition"]["qualified_name"])
-        for site in selected["binding_sites"]["sites"]
+        for site in file_evidence.binding_sites.sites
     ] == [
         ("store", "Preview.outer"),
         ("nonlocal", "Preview.outer.inner"),
@@ -373,10 +421,10 @@ def test_unsupported_import_or_call_shapes_do_not_become_selected_candidates(tmp
     write_python(tmp_path, "caller.py", source)
     git_repository(tmp_path, "caller.py")
 
-    response = invoke(query_for(tmp_path)).data
+    report = analyze(tmp_path)
 
-    assert response["data"]["files"][0]["call_candidates"]["site_count"] == 0
-    assert "absence_is_not_proof_of_no_callers" in response["data"]["limitations"]
+    assert report.files["caller.py"].call_candidates.site_count == 0
+    assert "absence_is_not_proof_of_no_callers" in report.limitations
 
 
 def test_unavailable_sources_keep_rows_and_do_not_invent_zero_counts(tmp_path):
@@ -386,14 +434,15 @@ def test_unavailable_sources_keep_rows_and_do_not_invent_zero_counts(tmp_path):
     git_repository(tmp_path, "caller.py", "broken.py")
     paths = ["untracked.py", "broken.py", "caller.py", "missing.py"]
 
-    data = invoke(query_for(tmp_path, paths=paths)).data["data"]
+    report = analyze(tmp_path, paths=paths)
 
-    assert data["coverage"] == {"requested_files": 4, "parsed_files": 1}
-    assert [row["path"] for row in data["files"]] == paths
-    for row in data["files"]:
-        if row["path"] != "caller.py":
-            assert row == {"path": row["path"], "status": "not_parsed"}
-    assert [(item["path"], item["code"]) for item in data["warnings"]] == [
+    assert report.requested_files == 4
+    assert report.parsed_files == 1
+    assert list(report.files) == paths
+    for path, file_evidence in report.files.items():
+        if path != "caller.py":
+            assert file_evidence == UnparsedFileCallEvidence(path)
+    assert [(item["path"], item["code"]) for item in report.warnings] == [
         ("broken.py", "invalid_python")
     ]
 
@@ -404,13 +453,13 @@ def test_maximum_file_scope_is_preserved_in_request_order(tmp_path):
         write_python(tmp_path, path, "pass\n")
     git_repository(tmp_path, *paths)
 
-    data = invoke(query_for(tmp_path, paths=paths)).data["data"]
+    report = analyze(tmp_path, paths=paths)
 
-    assert data["coverage"] == {"requested_files": 16, "parsed_files": 16}
-    assert [row["path"] for row in data["files"]] == paths
-    assert [row["source"] for row in data["files"]] == [
-        {"path": path, "byte_count": 5, "content_sha256": sha256(b"pass\n").hexdigest()}
-        for path in paths
+    assert report.requested_files == 16
+    assert report.parsed_files == 16
+    assert list(report.files) == paths
+    assert [file_evidence.source_identity for file_evidence in report.files.values()] == [
+        SourceIdentity(path, 5, sha256(b"pass\n").hexdigest()) for path in paths
     ]
 
 
@@ -510,10 +559,11 @@ def test_unselected_sources_are_not_read(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "read_bytes", bounded_read)
 
-    data = invoke(query_for(tmp_path)).data["data"]
+    report = analyze(tmp_path)
 
-    assert data["coverage"] == {"requested_files": 1, "parsed_files": 1}
-    assert data["warnings"] == []
+    assert report.requested_files == 1
+    assert report.parsed_files == 1
+    assert report.warnings == ()
 
 
 @pytest.mark.parametrize("kind", ["undecodable", "symlink"])
@@ -525,8 +575,9 @@ def test_non_regular_or_undecodable_sources_remain_unavailable(tmp_path, kind):
         (tmp_path / "caller.py").symlink_to(tmp_path / "target.py")
     git_repository(tmp_path, "caller.py")
 
-    data = invoke(query_for(tmp_path)).data["data"]
+    report = analyze(tmp_path)
 
-    assert data["coverage"] == {"requested_files": 1, "parsed_files": 0}
-    assert data["files"] == [{"path": "caller.py", "status": "not_parsed"}]
-    assert data["warnings"][0]["code"] == "unreadable_file"
+    assert report.requested_files == 1
+    assert report.parsed_files == 0
+    assert report.files == {"caller.py": UnparsedFileCallEvidence("caller.py")}
+    assert report.warnings[0]["code"] == "unreadable_file"
